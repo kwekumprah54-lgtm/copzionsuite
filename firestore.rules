@@ -1,0 +1,1448 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Primitives & RBAC Helpers
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPortalKey(key) {
+      return key is string && key.size() == 64 && key.matches('^[a-f0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptNum(data, field) {
+      return !(field in data) || (data[field] is number);
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'kwekumprah54@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasActiveGrant() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/roleGrants/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/roleGrants/$(request.auth.uid)).data.active == true;
+    }
+
+    function grantData() {
+      return get(/databases/$(database)/documents/roleGrants/$(request.auth.uid)).data;
+    }
+
+    function grantUsesCustomRules() {
+      return 'useCustomRules' in grantData() && grantData().useCustomRules == true;
+    }
+
+    function hasCustomAllowed(moduleKey) {
+      return 'allowedModules' in grantData() && moduleKey in grantData().allowedModules;
+    }
+
+    function hasCustomWritable(moduleKey) {
+      return 'writableModules' in grantData() && moduleKey in grantData().writableModules;
+    }
+
+    function hasCustomApprovable(moduleKey) {
+      return 'approvableModules' in grantData() && moduleKey in grantData().approvableModules;
+    }
+
+    function hasRole(allowedRoles) {
+      return isBootstrappedAdmin() || (
+        hasActiveGrant() &&
+        grantData().role in allowedRoles
+      );
+    }
+
+    function isActiveStaff() {
+      return hasRole(['admin', 'presiding_elder', 'local_secretary', 'finance_secretary', 'ministry_leader', 'viewer']);
+    }
+
+    function canManageMembers() {
+      return isAdmin() || (
+        hasActiveGrant() && (
+          grantUsesCustomRules()
+            ? (hasCustomWritable('members') || hasCustomWritable('baptisms'))
+            : grantData().role in ['admin', 'presiding_elder', 'local_secretary']
+        )
+      );
+    }
+
+    function canManageMinistry() {
+      return isBootstrappedAdmin() || (
+        hasActiveGrant() && (
+          grantUsesCustomRules()
+            ? (hasCustomWritable('converts') || hasCustomWritable('visitors') || hasCustomWritable('attendance'))
+            : grantData().role in ['admin', 'presiding_elder', 'local_secretary', 'ministry_leader']
+        )
+      );
+    }
+
+    function canAccessChildren() {
+      return isBootstrappedAdmin() || (
+        hasActiveGrant() && (
+          grantUsesCustomRules()
+            ? hasCustomAllowed('children')
+            : grantData().role in ['admin', 'presiding_elder', 'local_secretary', 'ministry_leader']
+        )
+      );
+    }
+
+    function canViewFinance() {
+      return isBootstrappedAdmin() || (
+        hasActiveGrant() && (
+          grantUsesCustomRules()
+            ? (hasCustomAllowed('finance') || hasCustomAllowed('monthly_report') || hasCustomAllowed('tithes_statement'))
+            : grantData().role in ['admin', 'presiding_elder', 'finance_secretary']
+        )
+      );
+    }
+
+    function canManageFinance() {
+      return isBootstrappedAdmin() || (
+        hasActiveGrant() && (
+          grantUsesCustomRules()
+            ? (hasCustomWritable('finance') || hasCustomWritable('tithes_statement'))
+            : grantData().role in ['admin', 'presiding_elder', 'finance_secretary']
+        )
+      );
+    }
+
+    function canApproveFinance() {
+      return isBootstrappedAdmin() || (
+        hasActiveGrant() && (
+          grantUsesCustomRules()
+            ? (hasCustomApprovable('finance') || hasCustomApprovable('tithes_statement'))
+            : grantData().role in ['admin', 'presiding_elder', 'finance_secretary']
+        )
+      );
+    }
+
+    function canManageComms() {
+      return isBootstrappedAdmin() || (
+        hasActiveGrant() && (
+          grantUsesCustomRules()
+            ? hasCustomWritable('sms')
+            : grantData().role in ['admin', 'presiding_elder', 'local_secretary']
+        )
+      );
+    }
+
+    function canManageAssets() {
+      return isBootstrappedAdmin() || (
+        hasActiveGrant() && (
+          grantUsesCustomRules()
+            ? hasCustomWritable('assets')
+            : grantData().role in ['admin', 'presiding_elder', 'local_secretary', 'finance_secretary']
+        )
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // ---------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'assemblyId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'username', 'position', 'dateOfBirth', 'gender',
+          'role', 'active', 'assemblyId', 'phone', 'officerTitle', 'ministry', 'shepherdingGroup',
+          'residentialAddress', 'notes', 'customPermissions', 'createdByUid',
+          'createdAt', 'updatedAt', 'lastLoginAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isStr(data.email, 3, 160) &&
+        isStr(data.displayName, 1, 120) &&
+        isOptStr(data, 'username', 60) &&
+        isOptStr(data, 'position', 80) &&
+        isOptStr(data, 'dateOfBirth', 20) &&
+        (!('gender' in data) || data.gender in ['Male', 'Female']) &&
+        data.role in ['admin', 'presiding_elder', 'local_secretary', 'finance_secretary', 'ministry_leader', 'viewer', 'member', 'pending'] &&
+        data.active is bool &&
+        isValidId(data.assemblyId) &&
+        isOptStr(data, 'phone', 32) &&
+        isOptStr(data, 'officerTitle', 80) &&
+        isOptStr(data, 'ministry', 80) &&
+        isOptStr(data, 'shepherdingGroup', 100) &&
+        isOptStr(data, 'residentialAddress', 240) &&
+        isOptStr(data, 'notes', 500) &&
+        (!('customPermissions' in data) || (data.customPermissions is map && data.customPermissions.size() <= 20)) &&
+        isOptStr(data, 'createdByUid', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('lastLoginAt' in data) || data.lastLoginAt is timestamp);
+    }
+
+    function isValidAdminRegistry(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedByUid', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isStr(data.email, 3, 160) &&
+        isValidId(data.grantedByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRoleGrant(data) {
+      return data.keys().hasAll(['uid', 'role', 'active', 'assemblyId', 'grantedByUid', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'role', 'active', 'assemblyId', 'useCustomRules',
+          'allowedModules', 'writableModules', 'approvableModules',
+          'grantedByUid', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.role in ['admin', 'presiding_elder', 'local_secretary', 'finance_secretary', 'ministry_leader', 'viewer', 'member', 'pending'] &&
+        data.active is bool &&
+        isValidId(data.assemblyId) &&
+        isOptBool(data, 'useCustomRules') &&
+        (!('allowedModules' in data) || (data.allowedModules is list && data.allowedModules.size() <= 20 && (data.allowedModules.size() == 0 || data.allowedModules[0] is string))) &&
+        (!('writableModules' in data) || (data.writableModules is list && data.writableModules.size() <= 20 && (data.writableModules.size() == 0 || data.writableModules[0] is string))) &&
+        (!('approvableModules' in data) || (data.approvableModules is list && data.approvableModules.size() <= 20 && (data.approvableModules.size() == 0 || data.approvableModules[0] is string))) &&
+        isValidId(data.grantedByUid) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChurchSettings(data) {
+      return data.keys().hasAll(['assemblyId', 'churchName', 'currency', 'updatedByUid', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'assemblyId', 'churchName', 'district', 'area', 'address', 'gpsAddress',
+          'phone', 'email', 'currency', 'serviceCategories', 'ministries', 'shepherdingGroups',
+          'incomeCategories', 'smsSenderId', 'smsCostPerUnit', 'voucherApprovalThreshold', 'updatedByUid', 'updatedAt'
+        ]) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.churchName, 1, 140) &&
+        isOptStr(data, 'district', 100) &&
+        isOptStr(data, 'area', 100) &&
+        isOptStr(data, 'address', 240) &&
+        isOptStr(data, 'gpsAddress', 40) &&
+        isOptStr(data, 'phone', 32) &&
+        isOptStr(data, 'email', 160) &&
+        isStr(data.currency, 1, 10) &&
+        (!('serviceCategories' in data) || (data.serviceCategories is list && data.serviceCategories.size() <= 30 && (data.serviceCategories.size() == 0 || data.serviceCategories[0] is string))) &&
+        (!('ministries' in data) || (data.ministries is list && data.ministries.size() <= 30 && (data.ministries.size() == 0 || data.ministries[0] is string))) &&
+        (!('shepherdingGroups' in data) || (data.shepherdingGroups is list && data.shepherdingGroups.size() <= 50 && (data.shepherdingGroups.size() == 0 || data.shepherdingGroups[0] is string))) &&
+        (!('incomeCategories' in data) || (data.incomeCategories is list && data.incomeCategories.size() >= 1 && data.incomeCategories.size() <= 40 && data.incomeCategories[0] is map)) &&
+        isOptStr(data, 'smsSenderId', 20) &&
+        isOptNum(data, 'smsCostPerUnit') &&
+        isOptNum(data, 'voucherApprovalThreshold') &&
+        isValidId(data.updatedByUid) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSystemCounter(data) {
+      return data.keys().hasAll(['assemblyId', 'prefix', 'currentValue', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'prefix', 'currentValue', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.prefix, 1, 24) &&
+        data.currentValue is number && data.currentValue >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+          'assemblyId', 'membershipNumber', 'firstName', 'surname', 'fullName',
+          'gender', 'primaryPhone', 'officerClass', 'membershipStatus',
+          'waterBaptised', 'holySpiritBaptised', 'isSuspended', 'isSchooling',
+          'archived', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'assemblyId', 'membershipNumber', 'title', 'firstName', 'middleName', 'surname', 'fullName',
+          'dateOfBirth', 'gender', 'maritalStatus', 'hometown', 'placeOfBirth', 'occupation', 'educationLevel', 'photoUrl',
+          'primaryPhone', 'alternativePhone', 'email', 'gpsAddress', 'houseNumber', 'residentialAddress', 'suburb', 'streetName',
+          'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelationship',
+          'officerClass', 'shepherdingGroup', 'ministry', 'linkedConvertId', 'linkedVisitorId',
+          'waterBaptised', 'waterBaptismDate', 'baptismMinister', 'baptismDistrict',
+          'holySpiritBaptised', 'holySpiritBaptismDate',
+          'membershipStatus', 'isSuspended', 'suspensionDate', 'suspensionReason', 'suspensionEndDate',
+          'transferDistrict', 'transferDate', 'transferReason',
+          'travelDate', 'travelDestination', 'travelReason',
+          'isSchooling', 'schoolName', 'schoolProgramme', 'schoolStartDate', 'schoolExpectedGraduation', 'schoolNotes',
+          'onboardingComplete', 'membershipClassCompleted', 'notes', 'archived',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.membershipNumber, 3, 40) &&
+        isOptStr(data, 'title', 24) &&
+        isStr(data.firstName, 1, 80) &&
+        isOptStr(data, 'middleName', 80) &&
+        isStr(data.surname, 1, 80) &&
+        isStr(data.fullName, 1, 200) &&
+        isOptStr(data, 'dateOfBirth', 20) &&
+        data.gender in ['Male', 'Female'] &&
+        (!('maritalStatus' in data) || data.maritalStatus in ['Single', 'Married', 'Divorced', 'Widowed']) &&
+        isOptStr(data, 'hometown', 100) &&
+        isOptStr(data, 'placeOfBirth', 100) &&
+        isOptStr(data, 'occupation', 120) &&
+        (!('educationLevel' in data) || data.educationLevel in ['Basic', 'Secondary', 'Tertiary', 'No Education']) &&
+        isOptStr(data, 'photoUrl', 250000) &&
+        isStr(data.primaryPhone, 1, 32) &&
+        isOptStr(data, 'alternativePhone', 32) &&
+        isOptStr(data, 'email', 160) &&
+        isOptStr(data, 'gpsAddress', 40) &&
+        isOptStr(data, 'houseNumber', 40) &&
+        isOptStr(data, 'residentialAddress', 240) &&
+        isOptStr(data, 'suburb', 100) &&
+        isOptStr(data, 'streetName', 120) &&
+        isOptStr(data, 'emergencyContactName', 120) &&
+        isOptStr(data, 'emergencyContactPhone', 32) &&
+        isOptStr(data, 'emergencyContactRelationship', 60) &&
+        data.officerClass in ['Member', 'Pastor', "Pastor's Wife", 'Elder', 'Deacon', 'Deaconess', 'Retired Officer'] &&
+        isOptStr(data, 'shepherdingGroup', 100) &&
+        isOptStr(data, 'ministry', 80) &&
+        isOptStr(data, 'linkedConvertId', 128) &&
+        isOptStr(data, 'linkedVisitorId', 128) &&
+        data.waterBaptised is bool &&
+        isOptStr(data, 'waterBaptismDate', 20) &&
+        isOptStr(data, 'baptismMinister', 120) &&
+        isOptStr(data, 'baptismDistrict', 100) &&
+        data.holySpiritBaptised is bool &&
+        isOptStr(data, 'holySpiritBaptismDate', 20) &&
+        data.membershipStatus in ['Active', 'Inactive', 'Traveled', 'Old Age', 'Transferred In', 'Transferred Out', 'Deceased'] &&
+        data.isSuspended is bool &&
+        isOptStr(data, 'suspensionDate', 20) &&
+        isOptStr(data, 'suspensionReason', 300) &&
+        isOptStr(data, 'suspensionEndDate', 20) &&
+        isOptStr(data, 'transferDistrict', 120) &&
+        isOptStr(data, 'transferDate', 20) &&
+        isOptStr(data, 'transferReason', 300) &&
+        isOptStr(data, 'travelDate', 20) &&
+        isOptStr(data, 'travelDestination', 120) &&
+        isOptStr(data, 'travelReason', 300) &&
+        data.isSchooling is bool &&
+        isOptStr(data, 'schoolName', 140) &&
+        isOptStr(data, 'schoolProgramme', 140) &&
+        isOptStr(data, 'schoolStartDate', 20) &&
+        isOptStr(data, 'schoolExpectedGraduation', 20) &&
+        isOptStr(data, 'schoolNotes', 300) &&
+        isOptBool(data, 'onboardingComplete') &&
+        isOptBool(data, 'membershipClassCompleted') &&
+        isOptStr(data, 'notes', 1000) &&
+        data.archived is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMemberPortalProfile(data) {
+      return data.keys().hasAll([
+          'portalKey', 'memberId', 'assemblyId', 'assemblyName', 'membershipNumber',
+          'firstName', 'surname', 'fullName', 'gender', 'primaryPhone',
+          'officerClass', 'membershipStatus', 'waterBaptised', 'holySpiritBaptised',
+          'isSchooling', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'portalKey', 'memberId', 'assemblyId', 'assemblyName', 'membershipNumber',
+          'title', 'firstName', 'middleName', 'surname', 'fullName', 'dateOfBirth', 'gender',
+          'maritalStatus', 'hometown', 'placeOfBirth', 'occupation', 'educationLevel', 'photoUrl',
+          'primaryPhone', 'alternativePhone', 'email', 'gpsAddress', 'houseNumber',
+          'residentialAddress', 'suburb', 'streetName',
+          'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelationship',
+          'officerClass', 'shepherdingGroup', 'ministry',
+          'waterBaptised', 'waterBaptismDate', 'baptismMinister', 'baptismDistrict',
+          'holySpiritBaptised', 'holySpiritBaptismDate',
+          'membershipStatus', 'isSchooling', 'schoolName', 'schoolProgramme',
+          'schoolStartDate', 'schoolExpectedGraduation',
+          'onboardingComplete', 'membershipClassCompleted', 'updatedAt'
+        ]) &&
+        isValidPortalKey(data.portalKey) &&
+        isValidId(data.memberId) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.assemblyName, 1, 140) &&
+        isStr(data.membershipNumber, 3, 40) &&
+        isOptStr(data, 'title', 24) &&
+        isStr(data.firstName, 1, 80) &&
+        isOptStr(data, 'middleName', 80) &&
+        isStr(data.surname, 1, 80) &&
+        isStr(data.fullName, 1, 200) &&
+        isOptStr(data, 'dateOfBirth', 20) &&
+        data.gender in ['Male', 'Female'] &&
+        (!('maritalStatus' in data) || data.maritalStatus in ['Single', 'Married', 'Divorced', 'Widowed']) &&
+        isOptStr(data, 'hometown', 100) &&
+        isOptStr(data, 'placeOfBirth', 100) &&
+        isOptStr(data, 'occupation', 120) &&
+        (!('educationLevel' in data) || data.educationLevel in ['Basic', 'Secondary', 'Tertiary', 'No Education']) &&
+        isOptStr(data, 'photoUrl', 250000) &&
+        isStr(data.primaryPhone, 1, 32) &&
+        isOptStr(data, 'alternativePhone', 32) &&
+        isOptStr(data, 'email', 160) &&
+        isOptStr(data, 'gpsAddress', 40) &&
+        isOptStr(data, 'houseNumber', 40) &&
+        isOptStr(data, 'residentialAddress', 240) &&
+        isOptStr(data, 'suburb', 100) &&
+        isOptStr(data, 'streetName', 120) &&
+        isOptStr(data, 'emergencyContactName', 120) &&
+        isOptStr(data, 'emergencyContactPhone', 32) &&
+        isOptStr(data, 'emergencyContactRelationship', 60) &&
+        data.officerClass in ['Member', 'Pastor', "Pastor's Wife", 'Elder', 'Deacon', 'Deaconess', 'Retired Officer'] &&
+        isOptStr(data, 'shepherdingGroup', 100) &&
+        isOptStr(data, 'ministry', 80) &&
+        data.waterBaptised is bool &&
+        isOptStr(data, 'waterBaptismDate', 20) &&
+        isOptStr(data, 'baptismMinister', 120) &&
+        isOptStr(data, 'baptismDistrict', 100) &&
+        data.holySpiritBaptised is bool &&
+        isOptStr(data, 'holySpiritBaptismDate', 20) &&
+        data.membershipStatus in ['Active', 'Inactive', 'Traveled', 'Old Age', 'Transferred In', 'Transferred Out', 'Deceased'] &&
+        data.isSchooling is bool &&
+        isOptStr(data, 'schoolName', 140) &&
+        isOptStr(data, 'schoolProgramme', 140) &&
+        isOptStr(data, 'schoolStartDate', 20) &&
+        isOptStr(data, 'schoolExpectedGraduation', 20) &&
+        isOptBool(data, 'onboardingComplete') &&
+        isOptBool(data, 'membershipClassCompleted') &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStatusHistory(data) {
+      return data.keys().hasAll(['memberId', 'assemblyId', 'changeType', 'newValue', 'effectiveDate', 'recordedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['memberId', 'assemblyId', 'changeType', 'previousValue', 'newValue', 'reason', 'effectiveDate', 'recordedByUid', 'recordedByName', 'createdAt']) &&
+        isValidId(data.memberId) &&
+        isValidId(data.assemblyId) &&
+        data.changeType in ['Status Change', 'Suspension', 'Transfer', 'Travel', 'Schooling', 'Officer Appointment', 'Review'] &&
+        isOptStr(data, 'previousValue', 120) &&
+        isStr(data.newValue, 1, 120) &&
+        isOptStr(data, 'reason', 400) &&
+        isStr(data.effectiveDate, 4, 20) &&
+        isValidId(data.recordedByUid) &&
+        isOptStr(data, 'recordedByName', 120) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidConvert(data) {
+      return data.keys().hasAll(['assemblyId', 'fullName', 'gender', 'phone', 'conversionDate', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'fullName', 'gender', 'phone', 'email', 'address', 'conversionDate', 'conversionPlace', 'followUpLeader', 'shepherdingGroup', 'status', 'linkedMemberId', 'notes', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.fullName, 2, 160) &&
+        data.gender in ['Male', 'Female'] &&
+        isStr(data.phone, 5, 32) &&
+        isOptStr(data, 'email', 160) &&
+        isOptStr(data, 'address', 240) &&
+        isStr(data.conversionDate, 4, 20) &&
+        isOptStr(data, 'conversionPlace', 140) &&
+        isOptStr(data, 'followUpLeader', 120) &&
+        isOptStr(data, 'shepherdingGroup', 100) &&
+        data.status in ['Active Follow-up', 'Completed', 'Converted to Member', 'Inactive'] &&
+        isOptStr(data, 'linkedMemberId', 128) &&
+        isOptStr(data, 'notes', 600) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConvertFollowUp(data) {
+      return data.keys().hasAll(['convertId', 'assemblyId', 'weekNumber', 'activityType', 'activityDate', 'outcome', 'recordedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['convertId', 'assemblyId', 'weekNumber', 'activityType', 'activityDate', 'outcome', 'notes', 'recordedByUid', 'recordedByName', 'createdAt']) &&
+        isValidId(data.convertId) &&
+        isValidId(data.assemblyId) &&
+        data.weekNumber is number && data.weekNumber >= 1 && data.weekNumber <= 12 &&
+        data.activityType in ['Phone Call', 'Home Visit', 'Church Attendance', 'Discipleship Class', 'Message'] &&
+        isStr(data.activityDate, 4, 20) &&
+        isStr(data.outcome, 1, 200) &&
+        isOptStr(data, 'notes', 500) &&
+        isValidId(data.recordedByUid) &&
+        isOptStr(data, 'recordedByName', 120) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidVisitor(data) {
+      return data.keys().hasAll(['assemblyId', 'fullName', 'gender', 'phone', 'firstVisitDate', 'lastVisitDate', 'visitCount', 'followUpStatus', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'fullName', 'gender', 'phone', 'email', 'address', 'firstVisitDate', 'lastVisitDate', 'visitCount', 'serviceAttended', 'invitingMember', 'followUpLeader', 'followUpStatus', 'linkedMemberId', 'notes', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.fullName, 2, 160) &&
+        data.gender in ['Male', 'Female'] &&
+        isStr(data.phone, 5, 32) &&
+        isOptStr(data, 'email', 160) &&
+        isOptStr(data, 'address', 240) &&
+        isStr(data.firstVisitDate, 4, 20) &&
+        isStr(data.lastVisitDate, 4, 20) &&
+        data.visitCount is number && data.visitCount >= 1 &&
+        isOptStr(data, 'serviceAttended', 120) &&
+        isOptStr(data, 'invitingMember', 120) &&
+        isOptStr(data, 'followUpLeader', 120) &&
+        data.followUpStatus in ['Pending', 'Contacted', 'Visited', 'Converted to Member', 'Closed'] &&
+        isOptStr(data, 'linkedMemberId', 128) &&
+        isOptStr(data, 'notes', 600) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVisitorFollowUp(data) {
+      return data.keys().hasAll(['visitorId', 'assemblyId', 'activityType', 'activityDate', 'outcome', 'recordedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['visitorId', 'assemblyId', 'activityType', 'activityDate', 'outcome', 'notes', 'recordedByUid', 'recordedByName', 'createdAt']) &&
+        isValidId(data.visitorId) &&
+        isValidId(data.assemblyId) &&
+        data.activityType in ['Phone Call', 'Home Visit', 'Repeat Service Visit', 'Message'] &&
+        isStr(data.activityDate, 4, 20) &&
+        isStr(data.outcome, 1, 200) &&
+        isOptStr(data, 'notes', 500) &&
+        isValidId(data.recordedByUid) &&
+        isOptStr(data, 'recordedByName', 120) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChild(data) {
+      return data.keys().hasAll(['assemblyId', 'fullName', 'dateOfBirth', 'gender', 'guardianName', 'guardianPhone', 'classDepartment', 'dedicatedOrBaptised', 'attendanceCount', 'archived', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'fullName', 'dateOfBirth', 'gender', 'guardianMemberId', 'guardianName', 'guardianPhone', 'guardianRelationship', 'classDepartment', 'dedicatedOrBaptised', 'attendanceCount', 'medicalOrMinistryNotes', 'archived', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.fullName, 2, 160) &&
+        isStr(data.dateOfBirth, 4, 20) &&
+        data.gender in ['Male', 'Female'] &&
+        isOptStr(data, 'guardianMemberId', 128) &&
+        isStr(data.guardianName, 2, 140) &&
+        isStr(data.guardianPhone, 5, 32) &&
+        isOptStr(data, 'guardianRelationship', 60) &&
+        data.classDepartment in ['Nursery (0-6)', 'Beginners (7-9)', 'Juniors (10-12)'] &&
+        data.dedicatedOrBaptised is bool &&
+        data.attendanceCount is number && data.attendanceCount >= 0 &&
+        isOptStr(data, 'medicalOrMinistryNotes', 600) &&
+        data.archived is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBaptism(data) {
+      return data.keys().hasAll(['assemblyId', 'candidateName', 'baptismDate', 'venue', 'officiatingMinister', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'candidateName', 'memberId', 'baptismDate', 'venue', 'officiatingMinister', 'district', 'status', 'certificateNumber', 'notes', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.candidateName, 2, 160) &&
+        isOptStr(data, 'memberId', 128) &&
+        isStr(data.baptismDate, 4, 20) &&
+        isStr(data.venue, 1, 160) &&
+        isStr(data.officiatingMinister, 1, 140) &&
+        isOptStr(data, 'district', 120) &&
+        data.status in ['Candidate', 'Scheduled', 'Baptised', 'Deferred'] &&
+        isOptStr(data, 'certificateNumber', 40) &&
+        isOptStr(data, 'notes', 500) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceSession(data) {
+      return data.keys().hasAll(['assemblyId', 'title', 'serviceCategory', 'sessionDate', 'status', 'qrToken', 'qrExpiresAt', 'presentCount', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'title', 'serviceCategory', 'sessionDate', 'startTime', 'status', 'qrToken', 'qrExpiresAt', 'presentCount', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.title, 2, 160) &&
+        isStr(data.serviceCategory, 2, 80) &&
+        isStr(data.sessionDate, 4, 20) &&
+        isOptStr(data, 'startTime', 20) &&
+        data.status in ['Open', 'Closed'] &&
+        isStr(data.qrToken, 8, 128) &&
+        isStr(data.qrExpiresAt, 4, 40) &&
+        data.presentCount is number && data.presentCount >= 0 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceRecord(data) {
+      return data.keys().hasAll(['assemblyId', 'sessionId', 'memberId', 'memberName', 'checkInMethod', 'status', 'recordedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'sessionId', 'memberId', 'memberName', 'membershipNumber', 'checkInMethod', 'status', 'recordedByUid', 'correctionReason', 'previousStatus', 'correctedByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isValidId(data.sessionId) &&
+        isValidId(data.memberId) &&
+        isStr(data.memberName, 2, 160) &&
+        isOptStr(data, 'membershipNumber', 40) &&
+        data.checkInMethod in ['Manual', 'QR', 'Mobile'] &&
+        data.status in ['Present', 'Late', 'Excused', 'Absent'] &&
+        isValidId(data.recordedByUid) &&
+        isOptStr(data, 'correctionReason', 300) &&
+        isOptStr(data, 'previousStatus', 20) &&
+        isOptStr(data, 'correctedByUid', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChartAccount(data) {
+      return data.keys().hasAll(['assemblyId', 'code', 'name', 'accountType', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'code', 'name', 'accountType', 'category', 'ministry', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.code, 2, 24) &&
+        isStr(data.name, 2, 120) &&
+        data.accountType in ['Asset', 'Liability', 'Equity', 'Income', 'Expense'] &&
+        isOptStr(data, 'category', 80) &&
+        isOptStr(data, 'ministry', 60) &&
+        data.active is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJournalEntry(data) {
+      return data.keys().hasAll(['assemblyId', 'entryNumber', 'entryDate', 'description', 'referenceType', 'status', 'totalDebit', 'totalCredit', 'lines', 'idempotencyKey', 'postedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['assemblyId', 'entryNumber', 'entryDate', 'description', 'referenceType', 'referenceId', 'status', 'reversedByEntryId', 'reversesEntryId', 'totalDebit', 'totalCredit', 'lines', 'idempotencyKey', 'postedByUid', 'postedByName', 'createdAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.entryNumber, 3, 40) &&
+        isStr(data.entryDate, 4, 20) &&
+        isStr(data.description, 2, 300) &&
+        data.referenceType in ['Receipt', 'Voucher', 'Deposit', 'Adjustment', 'Reversal'] &&
+        isOptStr(data, 'referenceId', 128) &&
+        data.status in ['Posted', 'Reversed'] &&
+        isOptStr(data, 'reversedByEntryId', 128) &&
+        isOptStr(data, 'reversesEntryId', 128) &&
+        data.totalDebit is number && data.totalDebit > 0 &&
+        data.totalCredit is number && data.totalCredit > 0 &&
+        data.totalDebit == data.totalCredit &&
+        data.lines is list && data.lines.size() >= 2 && data.lines.size() <= 30 &&
+        data.lines[0] is map &&
+        data.lines[1] is map &&
+        isStr(data.idempotencyKey, 4, 128) &&
+        isValidId(data.postedByUid) &&
+        isOptStr(data, 'postedByName', 120) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFinanceTransaction(data) {
+      return data.keys().hasAll(['assemblyId', 'receiptNumber', 'transactionDate', 'category', 'amount', 'paymentMethod', 'debitAccountCode', 'creditAccountCode', 'status', 'journalEntryId', 'recordedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['assemblyId', 'receiptNumber', 'transactionDate', 'week', 'weekType', 'category', 'ministryAccount', 'amount', 'items', 'paymentMethod', 'payerName', 'memberId', 'debitAccountCode', 'creditAccountCode', 'status', 'journalEntryId', 'notes', 'recordedByUid', 'recordedByName', 'createdAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.receiptNumber, 3, 40) &&
+        isStr(data.transactionDate, 4, 20) &&
+        (!('week' in data) || data.week in ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5']) &&
+        (!('weekType' in data) || data.weekType in [
+          'Local Week', 'Welfare Week', "Lord's Supper", 'Gospel Sunday',
+          'Pensions Week', 'Mckeown Missions Week', "Children's Week",
+          "Women's Week", 'Youth Week', 'Pemem Week', 'Evangelism Week',
+          'GPCC/Outreach Week', 'Pentsos Week', 'District Week', 'Area Week'
+        ]) &&
+        isStr(data.category, 2, 80) &&
+        isOptStr(data, 'ministryAccount', 60) &&
+        data.amount is number && data.amount > 0 &&
+        (!('items' in data) || (data.items is list && data.items.size() >= 1 && data.items.size() <= 25 && data.items[0] is map)) &&
+        data.paymentMethod in ['Cash', 'Mobile Money', 'Bank Transfer', 'Bank Deposit', 'Cheque'] &&
+        isOptStr(data, 'payerName', 140) &&
+        isOptStr(data, 'memberId', 128) &&
+        isStr(data.debitAccountCode, 2, 24) &&
+        isStr(data.creditAccountCode, 2, 24) &&
+        data.status in ['Posted', 'Reversed'] &&
+        isValidId(data.journalEntryId) &&
+        isOptStr(data, 'notes', 400) &&
+        isValidId(data.recordedByUid) &&
+        isOptStr(data, 'recordedByName', 120) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPaymentVoucher(data) {
+      return data.keys().hasAll(['assemblyId', 'voucherNumber', 'voucherDate', 'payeeName', 'description', 'expenseAccountCode', 'creditAccountCode', 'amount', 'status', 'submittedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'voucherNumber', 'voucherDate', 'payeeName', 'chequeNumber', 'description', 'expenseAccountCode', 'creditAccountCode', 'ministryAccount', 'items', 'amount', 'status', 'submittedByUid', 'submittedByName', 'firstApproverUid', 'firstApproverName', 'secondApproverUid', 'secondApproverName', 'rejectionReason', 'journalEntryId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.voucherNumber, 3, 40) &&
+        isStr(data.voucherDate, 4, 20) &&
+        isStr(data.payeeName, 2, 140) &&
+        isOptStr(data, 'chequeNumber', 40) &&
+        isStr(data.description, 2, 400) &&
+        isStr(data.expenseAccountCode, 2, 24) &&
+        isStr(data.creditAccountCode, 2, 24) &&
+        isOptStr(data, 'ministryAccount', 60) &&
+        (!('items' in data) || (data.items is list && data.items.size() >= 1 && data.items.size() <= 25 && data.items[0] is map)) &&
+        data.amount is number && data.amount > 0 &&
+        data.status in ['draft', 'submitted', 'approved', 'rejected', 'posted', 'reversed'] &&
+        isValidId(data.submittedByUid) &&
+        isOptStr(data, 'submittedByName', 120) &&
+        isOptStr(data, 'firstApproverUid', 128) &&
+        isOptStr(data, 'firstApproverName', 120) &&
+        isOptStr(data, 'secondApproverUid', 128) &&
+        isOptStr(data, 'secondApproverName', 120) &&
+        isOptStr(data, 'rejectionReason', 300) &&
+        isOptStr(data, 'journalEntryId', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBankDeposit(data) {
+      return data.keys().hasAll(['assemblyId', 'depositDate', 'bankName', 'slipReference', 'amount', 'reconciled', 'recordedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'depositDate', 'bankName', 'accountNumber', 'slipReference', 'amount', 'reconciled', 'reconciledDate', 'notes', 'recordedByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.depositDate, 4, 20) &&
+        isStr(data.bankName, 2, 120) &&
+        isOptStr(data, 'accountNumber', 40) &&
+        isStr(data.slipReference, 2, 60) &&
+        data.amount is number && data.amount > 0 &&
+        data.reconciled is bool &&
+        isOptStr(data, 'reconciledDate', 20) &&
+        isOptStr(data, 'notes', 400) &&
+        isValidId(data.recordedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBudget(data) {
+      return data.keys().hasAll(['assemblyId', 'fiscalYear', 'period', 'accountCode', 'accountName', 'allocatedAmount', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'fiscalYear', 'period', 'accountCode', 'accountName', 'ministryAccount', 'allocatedAmount', 'notes', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        data.fiscalYear is number && data.fiscalYear >= 2020 && data.fiscalYear <= 2100 &&
+        data.period in ['Annual', 'Q1', 'Q2', 'Q3', 'Q4'] &&
+        isStr(data.accountCode, 2, 24) &&
+        isStr(data.accountName, 2, 120) &&
+        isOptStr(data, 'ministryAccount', 60) &&
+        data.allocatedAmount is number && data.allocatedAmount >= 0 &&
+        isOptStr(data, 'notes', 300) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAsset(data) {
+      return data.keys().hasAll(['assemblyId', 'assetCode', 'name', 'category', 'purchaseDate', 'purchaseValue', 'usefulLifeYears', 'salvageValue', 'location', 'condition', 'archived', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'assetCode', 'name', 'category', 'description', 'purchaseDate', 'purchaseValue', 'usefulLifeYears', 'salvageValue', 'location', 'condition', 'responsibleOfficer', 'warrantyExpiry', 'documentRef', 'archived', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.assetCode, 3, 40) &&
+        isStr(data.name, 2, 140) &&
+        isStr(data.category, 2, 80) &&
+        isOptStr(data, 'description', 500) &&
+        isStr(data.purchaseDate, 4, 20) &&
+        data.purchaseValue is number && data.purchaseValue >= 0 &&
+        data.usefulLifeYears is number && data.usefulLifeYears >= 1 && data.usefulLifeYears <= 100 &&
+        data.salvageValue is number && data.salvageValue >= 0 &&
+        isStr(data.location, 1, 120) &&
+        data.condition in ['Excellent', 'Good', 'Fair', 'Needs Repair', 'Disposed'] &&
+        isOptStr(data, 'responsibleOfficer', 120) &&
+        isOptStr(data, 'warrantyExpiry', 20) &&
+        isOptStr(data, 'documentRef', 240) &&
+        data.archived is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAssetMaintenance(data) {
+      return data.keys().hasAll(['assemblyId', 'assetId', 'maintenanceDate', 'maintenanceType', 'cost', 'status', 'recordedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'assetId', 'assetCode', 'assetName', 'maintenanceDate', 'maintenanceType', 'vendorOrTechnician', 'cost', 'status', 'notes', 'recordedByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isValidId(data.assetId) &&
+        isOptStr(data, 'assetCode', 40) &&
+        isOptStr(data, 'assetName', 140) &&
+        isStr(data.maintenanceDate, 4, 20) &&
+        data.maintenanceType in ['Routine Service', 'Repair', 'Inspection', 'Upgrade'] &&
+        isOptStr(data, 'vendorOrTechnician', 120) &&
+        data.cost is number && data.cost >= 0 &&
+        data.status in ['Scheduled', 'In Progress', 'Completed'] &&
+        isOptStr(data, 'notes', 500) &&
+        isValidId(data.recordedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSmsCampaign(data) {
+      return data.keys().hasAll(['assemblyId', 'title', 'templateType', 'audienceType', 'messageBody', 'recipientCount', 'deliveredCount', 'failedCount', 'estimatedCost', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['assemblyId', 'title', 'templateType', 'audienceType', 'audienceFilter', 'messageBody', 'recipientCount', 'deliveredCount', 'failedCount', 'estimatedCost', 'status', 'scheduledFor', 'providerRef', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']) &&
+        isValidId(data.assemblyId) &&
+        isStr(data.title, 2, 140) &&
+        data.templateType in ['Birthday', 'Service Reminder', 'Announcement', 'Event', 'Follow-up', 'Custom'] &&
+        data.audienceType in ['All Members', 'Officers', 'Shepherding Group', 'Visitors', 'New Converts', 'Individual'] &&
+        isOptStr(data, 'audienceFilter', 140) &&
+        isStr(data.messageBody, 2, 640) &&
+        data.recipientCount is number && data.recipientCount >= 0 &&
+        data.deliveredCount is number && data.deliveredCount >= 0 &&
+        data.failedCount is number && data.failedCount >= 0 &&
+        data.estimatedCost is number && data.estimatedCost >= 0 &&
+        data.status in ['Draft', 'Scheduled', 'Sent', 'Failed'] &&
+        isOptStr(data, 'scheduledFor', 40) &&
+        isOptStr(data, 'providerRef', 120) &&
+        isValidId(data.createdByUid) &&
+        isOptStr(data, 'createdByName', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['assemblyId', 'targetUid', 'title', 'body', 'category', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['assemblyId', 'targetUid', 'title', 'body', 'category', 'read', 'createdAt']) &&
+        isValidId(data.assemblyId) &&
+        isValidId(data.targetUid) &&
+        isStr(data.title, 2, 140) &&
+        isStr(data.body, 2, 400) &&
+        data.category in ['Finance', 'Membership', 'Attendance', 'SMS', 'Security', 'System'] &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['assemblyId', 'actorUid', 'actorEmail', 'actorRole', 'action', 'module', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['assemblyId', 'actorUid', 'actorEmail', 'actorRole', 'action', 'module', 'recordId', 'summary', 'createdAt']) &&
+        isValidId(data.assemblyId) &&
+        isValidId(data.actorUid) &&
+        isStr(data.actorEmail, 3, 160) &&
+        isStr(data.actorRole, 2, 40) &&
+        isStr(data.action, 2, 60) &&
+        isStr(data.module, 2, 60) &&
+        isOptStr(data, 'recordId', 128) &&
+        isStr(data.summary, 2, 400) &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection Rules
+    // ---------------------------------------------------------
+
+    // Users (PII-isolated; no self-role escalation; passwords are NEVER stored in Firestore)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isVerified() &&
+            request.auth.uid == userId &&
+            incoming().role == 'pending' &&
+            incoming().active == false &&
+            !('customPermissions' in incoming())
+          )
+        );
+      allow update: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'username', 'position', 'dateOfBirth', 'gender',
+            'role', 'active', 'assemblyId', 'phone', 'officerTitle', 'ministry',
+            'shepherdingGroup', 'residentialAddress', 'notes', 'customPermissions',
+            'updatedAt', 'lastLoginAt'
+          ])) ||
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'phone', 'officerTitle', 'updatedAt', 'lastLoginAt'
+          ]))
+        );
+      allow delete: if false;
+    }
+
+    // Trusted Admin Registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin() && resource.data.uid is string;
+      allow create: if isValidId(adminId) && isValidAdminRegistry(incoming()) &&
+        incoming().uid == adminId &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
+    }
+
+    // Trusted Role Grants (only Admin can write)
+    match /roleGrants/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && resource.data.assemblyId == 'cop-zion-main';
+      allow create, update: if isValidId(userId) && isValidRoleGrant(incoming()) &&
+        incoming().uid == userId &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // Church Settings
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(settingId) && isValidChurchSettings(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(settingId) && isValidChurchSettings(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'churchName', 'district', 'area', 'address', 'gpsAddress', 'phone', 'email',
+            'currency', 'serviceCategories', 'ministries', 'shepherdingGroups', 'incomeCategories',
+            'smsSenderId', 'smsCostPerUnit', 'voucherApprovalThreshold', 'updatedByUid', 'updatedAt'
+          ])) ||
+          (canManageFinance() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'incomeCategories', 'updatedByUid', 'updatedAt'
+          ]))
+        );
+      allow delete: if false;
+    }
+
+    // Atomic System Counters
+    match /systemCounters/{counterId} {
+      allow get: if isValidId(counterId) && isActiveStaff();
+      allow list: if false;
+      allow create: if isValidId(counterId) && isValidSystemCounter(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isActiveStaff();
+      allow update: if isValidId(counterId) && isValidSystemCounter(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().prefix == existing().prefix &&
+        incoming().currentValue == existing().currentValue + 1 &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['currentValue', 'updatedAt']) &&
+        isActiveStaff();
+      allow delete: if false;
+    }
+
+    // Members Directory & Lifecycle History
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(memberId) && isValidMember(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageMembers();
+      allow update: if isValidId(memberId) && isValidMember(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().membershipNumber == existing().membershipNumber &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'firstName', 'middleName', 'surname', 'fullName', 'dateOfBirth', 'gender',
+            'maritalStatus', 'hometown', 'placeOfBirth', 'occupation', 'educationLevel', 'photoUrl',
+            'primaryPhone', 'alternativePhone', 'email', 'gpsAddress', 'houseNumber', 'residentialAddress', 'suburb', 'streetName',
+            'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelationship',
+            'officerClass', 'shepherdingGroup', 'ministry', 'linkedConvertId', 'linkedVisitorId',
+            'waterBaptised', 'waterBaptismDate', 'baptismMinister', 'baptismDistrict',
+            'holySpiritBaptised', 'holySpiritBaptismDate',
+            'membershipStatus', 'isSuspended', 'suspensionDate', 'suspensionReason', 'suspensionEndDate',
+            'transferDistrict', 'transferDate', 'transferReason',
+            'travelDate', 'travelDestination', 'travelReason',
+            'isSchooling', 'schoolName', 'schoolProgramme', 'schoolStartDate', 'schoolExpectedGraduation', 'schoolNotes',
+            'onboardingComplete', 'membershipClassCompleted', 'notes', 'archived', 'updatedAt'
+          ])) ||
+          (canManageMembers() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'firstName', 'middleName', 'surname', 'fullName', 'dateOfBirth', 'gender',
+            'maritalStatus', 'hometown', 'placeOfBirth', 'occupation', 'educationLevel', 'photoUrl',
+            'primaryPhone', 'alternativePhone', 'email', 'gpsAddress', 'houseNumber', 'residentialAddress', 'suburb', 'streetName',
+            'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelationship',
+            'officerClass', 'shepherdingGroup', 'ministry',
+            'waterBaptised', 'waterBaptismDate', 'baptismMinister', 'baptismDistrict',
+            'holySpiritBaptised', 'holySpiritBaptismDate',
+            'membershipStatus', 'isSuspended', 'suspensionDate', 'suspensionReason', 'suspensionEndDate',
+            'transferDistrict', 'transferDate', 'transferReason',
+            'travelDate', 'travelDestination', 'travelReason',
+            'isSchooling', 'schoolName', 'schoolProgramme', 'schoolStartDate', 'schoolExpectedGraduation', 'schoolNotes',
+            'onboardingComplete', 'membershipClassCompleted', 'notes', 'archived', 'updatedAt'
+          ]))
+        );
+      allow delete: if false;
+
+      match /statusHistory/{historyId} {
+        allow get: if isValidId(memberId) && isValidId(historyId) && isActiveStaff() &&
+          exists(/databases/$(database)/documents/members/$(memberId));
+        allow list: if isValidId(memberId) && isActiveStaff() && resource.data.memberId == memberId;
+        allow create: if isValidId(memberId) && isValidId(historyId) && isValidStatusHistory(incoming()) &&
+          incoming().memberId == memberId &&
+          incoming().recordedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          canManageMembers() &&
+          exists(/databases/$(database)/documents/members/$(memberId));
+        allow update, delete: if false;
+      }
+    }
+
+    // Member Self-Service Read-Only Portal Profiles (Deterministic SHA-256 Key Lookup Only)
+    match /memberPortalProfiles/{portalKey} {
+      allow get: if isValidPortalKey(portalKey);
+      allow list: if false;
+      allow create: if isValidPortalKey(portalKey) && isValidMemberPortalProfile(incoming()) &&
+        incoming().portalKey == portalKey &&
+        incoming().updatedAt == request.time &&
+        canManageMembers();
+      allow update: if isValidPortalKey(portalKey) && isValidMemberPortalProfile(incoming()) &&
+        incoming().portalKey == portalKey &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().updatedAt == request.time &&
+        canManageMembers() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'memberId', 'assemblyName', 'membershipNumber', 'title', 'firstName', 'middleName',
+          'surname', 'fullName', 'dateOfBirth', 'gender', 'maritalStatus', 'hometown',
+          'placeOfBirth', 'occupation', 'educationLevel', 'photoUrl', 'primaryPhone',
+          'alternativePhone', 'email', 'gpsAddress', 'houseNumber', 'residentialAddress',
+          'suburb', 'streetName', 'emergencyContactName', 'emergencyContactPhone',
+          'emergencyContactRelationship', 'officerClass', 'shepherdingGroup', 'ministry',
+          'waterBaptised', 'waterBaptismDate', 'baptismMinister', 'baptismDistrict',
+          'holySpiritBaptised', 'holySpiritBaptismDate', 'membershipStatus', 'isSchooling',
+          'schoolName', 'schoolProgramme', 'schoolStartDate', 'schoolExpectedGraduation',
+          'onboardingComplete', 'membershipClassCompleted', 'updatedAt'
+        ]);
+      allow delete: if isValidPortalKey(portalKey) && canManageMembers();
+    }
+
+    // New Converts & 3-Month Follow-ups
+    match /converts/{convertId} {
+      allow get: if isValidId(convertId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(convertId) && isValidConvert(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageMinistry();
+      allow update: if isValidId(convertId) && isValidConvert(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().status != 'Converted to Member' || isAdmin()) && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'gender', 'phone', 'email', 'address', 'conversionDate', 'conversionPlace', 'followUpLeader', 'shepherdingGroup', 'status', 'linkedMemberId', 'notes', 'updatedAt'])) ||
+          (canManageMinistry() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'email', 'address', 'followUpLeader', 'shepherdingGroup', 'status', 'linkedMemberId', 'notes', 'updatedAt']))
+        );
+      allow delete: if false;
+
+      match /followups/{followupId} {
+        allow get: if isValidId(convertId) && isValidId(followupId) && isActiveStaff() &&
+          exists(/databases/$(database)/documents/converts/$(convertId));
+        allow list: if isValidId(convertId) && isActiveStaff() && resource.data.convertId == convertId;
+        allow create: if isValidId(convertId) && isValidId(followupId) && isValidConvertFollowUp(incoming()) &&
+          incoming().convertId == convertId &&
+          incoming().recordedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          canManageMinistry() &&
+          exists(/databases/$(database)/documents/converts/$(convertId));
+        allow update, delete: if false;
+      }
+    }
+
+    // Visitors & Follow-ups
+    match /visitors/{visitorId} {
+      allow get: if isValidId(visitorId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(visitorId) && isValidVisitor(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageMinistry();
+      allow update: if isValidId(visitorId) && isValidVisitor(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().followUpStatus != 'Converted to Member' || isAdmin()) && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'gender', 'phone', 'email', 'address', 'lastVisitDate', 'visitCount', 'serviceAttended', 'invitingMember', 'followUpLeader', 'followUpStatus', 'linkedMemberId', 'notes', 'updatedAt'])) ||
+          (canManageMinistry() && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'email', 'address', 'lastVisitDate', 'visitCount', 'followUpLeader', 'followUpStatus', 'linkedMemberId', 'notes', 'updatedAt']))
+        );
+      allow delete: if false;
+
+      match /followups/{followupId} {
+        allow get: if isValidId(visitorId) && isValidId(followupId) && isActiveStaff() &&
+          exists(/databases/$(database)/documents/visitors/$(visitorId));
+        allow list: if isValidId(visitorId) && isActiveStaff() && resource.data.visitorId == visitorId;
+        allow create: if isValidId(visitorId) && isValidId(followupId) && isValidVisitorFollowUp(incoming()) &&
+          incoming().visitorId == visitorId &&
+          incoming().recordedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          canManageMinistry() &&
+          exists(/databases/$(database)/documents/visitors/$(visitorId));
+        allow update, delete: if false;
+      }
+    }
+
+    // Children Ministry (Strictly Restricted Access)
+    match /children/{childId} {
+      allow get: if isValidId(childId) && canAccessChildren();
+      allow list: if canAccessChildren() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(childId) && isValidChild(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canAccessChildren();
+      allow update: if isValidId(childId) && isValidChild(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'dateOfBirth', 'gender', 'guardianMemberId', 'guardianName', 'guardianPhone', 'guardianRelationship', 'classDepartment', 'dedicatedOrBaptised', 'attendanceCount', 'medicalOrMinistryNotes', 'archived', 'updatedAt']) &&
+        canAccessChildren();
+      allow delete: if false;
+    }
+
+    // Water Baptism Register
+    match /baptisms/{baptismId} {
+      allow get: if isValidId(baptismId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(baptismId) && isValidBaptism(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageMembers();
+      allow update: if isValidId(baptismId) && isValidBaptism(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['candidateName', 'memberId', 'baptismDate', 'venue', 'officiatingMinister', 'district', 'status', 'certificateNumber', 'notes', 'updatedAt']) &&
+        canManageMembers();
+      allow delete: if false;
+    }
+
+    // Attendance Sessions
+    match /attendanceSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(sessionId) && isValidAttendanceSession(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageMinistry();
+      allow update: if isValidId(sessionId) && isValidAttendanceSession(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().status != 'Closed' || isAdmin()) && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'serviceCategory', 'sessionDate', 'startTime', 'status', 'qrToken', 'qrExpiresAt', 'presentCount', 'updatedAt'])) ||
+          (canManageMinistry() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'qrToken', 'qrExpiresAt', 'presentCount', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Attendance Records (Deterministic ID prevents duplicate check-ins)
+    match /attendanceRecords/{recordId} {
+      allow get: if isValidId(recordId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(recordId) && isValidAttendanceRecord(incoming()) &&
+        recordId == incoming().sessionId + '_' + incoming().memberId &&
+        incoming().recordedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageMinistry() &&
+        exists(/databases/$(database)/documents/attendanceSessions/$(incoming().sessionId));
+      allow update: if isValidId(recordId) && isValidAttendanceRecord(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().sessionId == existing().sessionId &&
+        incoming().memberId == existing().memberId &&
+        incoming().recordedByUid == existing().recordedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().correctedByUid == request.auth.uid &&
+        isStr(incoming().correctionReason, 3, 300) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'previousStatus', 'correctionReason', 'correctedByUid', 'updatedAt']) &&
+        canManageMembers();
+      allow delete: if false;
+    }
+
+    // Finance: Chart of Accounts
+    match /accounts/{accountId} {
+      allow get: if isValidId(accountId) && canViewFinance();
+      allow list: if canViewFinance() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(accountId) && isValidChartAccount(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageFinance();
+      allow update: if isValidId(accountId) && isValidChartAccount(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().code == existing().code &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'ministry', 'active', 'updatedAt']) &&
+        canManageFinance();
+      allow delete: if false;
+    }
+
+    // Finance: Double-Entry Journal Entries
+    match /journalEntries/{entryId} {
+      allow get: if isValidId(entryId) && canViewFinance();
+      allow list: if canViewFinance() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(entryId) && isValidJournalEntry(incoming()) &&
+        incoming().status == 'Posted' &&
+        incoming().postedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        canManageFinance();
+      allow update: if isValidId(entryId) && isValidJournalEntry(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().entryNumber == existing().entryNumber &&
+        incoming().referenceType == existing().referenceType &&
+        incoming().postedByUid == existing().postedByUid &&
+        incoming().createdAt == existing().createdAt && (
+          (existing().status == 'Posted' &&
+            incoming().status == 'Reversed' &&
+            isValidId(incoming().reversedByEntryId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reversedByEntryId']) &&
+            canApproveFinance() &&
+            existsAfter(/databases/$(database)/documents/journalEntries/$(incoming().reversedByEntryId))) ||
+          (existing().status == 'Posted' &&
+            existing().referenceType in ['Receipt', 'Voucher'] &&
+            incoming().status == 'Posted' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['entryDate', 'description', 'totalDebit', 'totalCredit', 'lines']) &&
+            canManageFinance())
+        );
+      allow delete: if isValidId(entryId) &&
+        canManageFinance() &&
+        resource.data.assemblyId == 'cop-zion-main' &&
+        resource.data.referenceType in ['Receipt', 'Voucher'];
+    }
+
+    // Finance: Income Receipts
+    match /transactions/{transactionId} {
+      allow get: if isValidId(transactionId) && canViewFinance();
+      allow list: if canViewFinance() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(transactionId) && isValidFinanceTransaction(incoming()) &&
+        incoming().status == 'Posted' &&
+        incoming().recordedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        canManageFinance();
+      allow update: if isValidId(transactionId) && isValidFinanceTransaction(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().receiptNumber == existing().receiptNumber &&
+        incoming().journalEntryId == existing().journalEntryId &&
+        incoming().recordedByUid == existing().recordedByUid &&
+        incoming().createdAt == existing().createdAt && (
+          (existing().status == 'Posted' &&
+            incoming().status == 'Reversed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+            canApproveFinance()) ||
+          (existing().status == 'Posted' &&
+            incoming().status == 'Posted' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'transactionDate', 'week', 'weekType', 'category', 'ministryAccount',
+              'amount', 'items', 'paymentMethod', 'payerName',
+              'debitAccountCode', 'creditAccountCode', 'notes'
+            ]) &&
+            canManageFinance())
+        );
+      allow delete: if isValidId(transactionId) &&
+        canManageFinance() &&
+        resource.data.assemblyId == 'cop-zion-main';
+    }
+
+    // Finance: Payment Vouchers (Separation of Duties with Admin Atomic Posting Support)
+    match /paymentVouchers/{voucherId} {
+      allow get: if isValidId(voucherId) && canViewFinance();
+      allow list: if canViewFinance() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(voucherId) && isValidPaymentVoucher(incoming()) &&
+        incoming().submittedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (incoming().status in ['draft', 'submitted'] && canManageFinance()) ||
+          (isAdmin() &&
+            incoming().status == 'posted' &&
+            incoming().firstApproverUid == request.auth.uid &&
+            isValidId(incoming().journalEntryId) &&
+            existsAfter(/databases/$(database)/documents/journalEntries/$(incoming().journalEntryId)))
+        );
+      allow update: if isValidId(voucherId) && isValidPaymentVoucher(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().voucherNumber == existing().voucherNumber &&
+        incoming().submittedByUid == existing().submittedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status != 'reversed' && (
+          // Action 1: Edit draft or submit
+          (existing().status == 'draft' && incoming().status in ['draft', 'submitted'] &&
+            canManageFinance() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['voucherDate', 'payeeName', 'chequeNumber', 'description', 'expenseAccountCode', 'creditAccountCode', 'ministryAccount', 'items', 'amount', 'status', 'updatedAt'])) ||
+          // Action 1b: Admin edit & directly post a draft voucher to the immutable ledger
+          (existing().status == 'draft' && incoming().status == 'posted' &&
+            isAdmin() &&
+            incoming().firstApproverUid == request.auth.uid &&
+            isValidId(incoming().journalEntryId) &&
+            existsAfter(/databases/$(database)/documents/journalEntries/$(incoming().journalEntryId)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['voucherDate', 'payeeName', 'chequeNumber', 'description', 'expenseAccountCode', 'creditAccountCode', 'ministryAccount', 'items', 'amount', 'status', 'firstApproverUid', 'firstApproverName', 'journalEntryId', 'updatedAt'])) ||
+          // Action 2: Approval (Two-officer separation of duties; Admin escape hatch for single-officer assemblies)
+          (existing().status == 'submitted' && incoming().status == 'approved' &&
+            canApproveFinance() &&
+            (request.auth.uid != existing().submittedByUid || isAdmin()) &&
+            incoming().firstApproverUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'firstApproverUid', 'firstApproverName', 'secondApproverUid', 'secondApproverName', 'updatedAt'])) ||
+          // Action 2b: Atomic Approve & Post submitted voucher to double-entry ledger
+          (existing().status == 'submitted' && incoming().status == 'posted' &&
+            canApproveFinance() &&
+            (request.auth.uid != existing().submittedByUid || isAdmin()) &&
+            incoming().firstApproverUid == request.auth.uid &&
+            isValidId(incoming().journalEntryId) &&
+            existsAfter(/databases/$(database)/documents/journalEntries/$(incoming().journalEntryId)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'firstApproverUid', 'firstApproverName', 'journalEntryId', 'updatedAt'])) ||
+          // Action 3: Reject submitted voucher
+          (existing().status == 'submitted' && incoming().status == 'rejected' &&
+            canApproveFinance() &&
+            isStr(incoming().rejectionReason, 3, 300) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'updatedAt'])) ||
+          // Action 4: Post approved voucher to journal
+          (existing().status == 'approved' && incoming().status == 'posted' &&
+            canManageFinance() &&
+            isValidId(incoming().journalEntryId) &&
+            existsAfter(/databases/$(database)/documents/journalEntries/$(incoming().journalEntryId)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'journalEntryId', 'updatedAt'])) ||
+          // Action 5: Reverse posted voucher
+          (existing().status == 'posted' && incoming().status == 'reversed' &&
+            canApproveFinance() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Action 6: Admin return rejected voucher to draft
+          (isAdmin() && existing().status == 'rejected' && incoming().status == 'draft' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'updatedAt'])) ||
+          // Action 7: Edit posted voucher fields (ledger journal entry synced atomically)
+          (existing().status == 'posted' && incoming().status == 'posted' &&
+            canManageFinance() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'voucherDate', 'payeeName', 'chequeNumber', 'description',
+              'expenseAccountCode', 'creditAccountCode', 'ministryAccount',
+              'items', 'amount', 'updatedAt'
+            ]))
+        );
+      allow delete: if isValidId(voucherId) &&
+        canManageFinance() &&
+        resource.data.assemblyId == 'cop-zion-main' &&
+        resource.data.status in ['draft', 'submitted', 'approved', 'posted', 'rejected'];
+    }
+
+    // Finance: Bank Deposits & Reconciliation
+    match /bankDeposits/{depositId} {
+      allow get: if isValidId(depositId) && canViewFinance();
+      allow list: if canViewFinance() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(depositId) && isValidBankDeposit(incoming()) &&
+        incoming().recordedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageFinance();
+      allow update: if isValidId(depositId) && isValidBankDeposit(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().recordedByUid == existing().recordedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['reconciled', 'reconciledDate', 'notes', 'updatedAt']) &&
+        canManageFinance();
+      allow delete: if false;
+    }
+
+    // Finance: Budgets
+    match /budgets/{budgetId} {
+      allow get: if isValidId(budgetId) && canViewFinance();
+      allow list: if canViewFinance() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(budgetId) && isValidBudget(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageFinance();
+      allow update: if isValidId(budgetId) && isValidBudget(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['allocatedAmount', 'notes', 'updatedAt']) &&
+        canManageFinance();
+      allow delete: if false;
+    }
+
+    // Assets & Equipment Register
+    match /assets/{assetId} {
+      allow get: if isValidId(assetId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(assetId) && isValidAsset(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageAssets();
+      allow update: if isValidId(assetId) && isValidAsset(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().assetCode == existing().assetCode &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'description', 'location', 'condition', 'responsibleOfficer', 'warrantyExpiry', 'documentRef', 'usefulLifeYears', 'salvageValue', 'archived', 'updatedAt']) &&
+        canManageAssets();
+      allow delete: if false;
+    }
+
+    // Asset Maintenance & Repairs
+    match /assetMaintenance/{maintenanceId} {
+      allow get: if isValidId(maintenanceId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(maintenanceId) && isValidAssetMaintenance(incoming()) &&
+        incoming().recordedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageAssets() &&
+        exists(/databases/$(database)/documents/assets/$(incoming().assetId));
+      allow update: if isValidId(maintenanceId) && isValidAssetMaintenance(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().assetId == existing().assetId &&
+        incoming().recordedByUid == existing().recordedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cost', 'vendorOrTechnician', 'notes', 'updatedAt']) &&
+        canManageAssets();
+      allow delete: if false;
+    }
+
+    // Bulk SMS Campaigns
+    match /smsCampaigns/{campaignId} {
+      allow get: if isValidId(campaignId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(campaignId) && isValidSmsCampaign(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageComms();
+      allow update: if isValidId(campaignId) && isValidSmsCampaign(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().status != 'Sent' || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'messageBody', 'recipientCount', 'deliveredCount', 'failedCount', 'estimatedCost', 'status', 'scheduledFor', 'providerRef', 'updatedAt']) &&
+        canManageComms();
+      allow delete: if false;
+    }
+
+    // In-App Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isVerified() && (existing().targetUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.targetUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().createdAt == request.time &&
+        isActiveStaff();
+      allow update: if isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().assemblyId == existing().assemblyId &&
+        incoming().targetUid == existing().targetUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+        (existing().targetUid == request.auth.uid || isAdmin());
+      allow delete: if false;
+    }
+
+    // Immutable Append-Only Audit Logs
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && hasRole(['admin', 'presiding_elder']);
+      allow list: if hasRole(['admin', 'presiding_elder']) && resource.data.assemblyId == 'cop-zion-main';
+      allow create: if isValidId(logId) && isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isVerified();
+      allow update, delete: if false;
+    }
+  }
+}

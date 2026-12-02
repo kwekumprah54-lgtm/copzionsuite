@@ -1,0 +1,8 @@
+{
+  "name": "COP Zion Ass. Management Suite",
+  "description": "Centralized church administration platform for membership, new converts, visitors, children, water baptism, attendance, double-entry finance, bulk SMS, asset management, reporting, and role-based governance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

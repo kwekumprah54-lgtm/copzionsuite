@@ -1,0 +1,182 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  :root {
+    --canvas-bg: #eef2f7;
+    --canvas-fg: #0b1220;
+    --surface-bg: rgba(255, 255, 255, 0.92);
+    --surface-border: rgba(203, 213, 225, 0.8);
+    --surface-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -10px rgba(15, 23, 42, 0.07);
+    --surface-hover-border: rgba(99, 102, 241, 0.42);
+    --surface-hover-shadow: 0 6px 18px -6px rgba(15, 23, 42, 0.09), 0 12px 28px -10px rgba(37, 99, 235, 0.12);
+    --glass-bg: rgba(255, 255, 255, 0.78);
+    --glass-border: rgba(203, 213, 225, 0.75);
+  }
+
+  .dark {
+    --canvas-bg: #070d19;
+    --canvas-fg: #f1f5f9;
+    --surface-bg: rgba(15, 23, 42, 0.78);
+    --surface-border: rgba(148, 163, 184, 0.16);
+    --surface-shadow: 0 1px 2px rgba(2, 6, 23, 0.45), 0 12px 28px -12px rgba(2, 6, 23, 0.65);
+    --surface-hover-border: rgba(96, 165, 250, 0.36);
+    --surface-hover-shadow: 0 8px 22px -6px rgba(2, 6, 23, 0.65), 0 0 0 1px rgba(96, 165, 250, 0.18);
+    --glass-bg: rgba(11, 19, 36, 0.78);
+    --glass-border: rgba(148, 163, 184, 0.14);
+  }
+
+  html {
+    font-family: var(--font-sans);
+    color: var(--canvas-fg);
+    background-color: var(--canvas-bg);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Native form options dark mode legibility */
+  .dark select option {
+    background-color: #0f172a;
+    color: #f1f5f9;
+  }
+}
+
+@layer utilities {
+  .surface-card {
+    background-color: var(--surface-bg);
+    border: 1px solid var(--surface-border);
+    border-radius: 0.875rem;
+    box-shadow: var(--surface-shadow);
+    backdrop-filter: blur(10px);
+  }
+
+  .surface-glass {
+    background-color: var(--glass-bg);
+    border-color: var(--glass-border);
+    backdrop-filter: blur(16px);
+  }
+
+  .surface-card-hover {
+    transition:
+      transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 160ms ease;
+  }
+
+  .surface-card-hover:hover {
+    transform: translateY(-2px);
+    border-color: var(--surface-hover-border);
+    box-shadow: var(--surface-hover-shadow);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surface-card-hover:hover {
+    transform: none;
+  }
+  html {
+    transition: none;
+  }
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body, html {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .surface-card {
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+    backdrop-filter: none !important;
+    break-inside: avoid;
+  }
+  .print-sheet,
+  .print-sheet * {
+    color-scheme: light !important;
+  }
+  .dark .print-sheet {
+    color: #0f172a !important;
+  }
+  .dark .print-sheet h1,
+  .dark .print-sheet h2,
+  .dark .print-sheet h3,
+  .dark .print-sheet h4,
+  .dark .print-sheet td,
+  .dark .print-sheet th,
+  .dark .print-sheet strong {
+    color: #0f172a !important;
+  }
+  .dark .print-sheet thead tr,
+  .dark .print-sheet tfoot tr {
+    background-color: #f1f5f9 !important;
+  }
+  .print-sheet table {
+    border-collapse: collapse !important;
+  }
+  .print-sheet tr {
+    break-inside: avoid;
+  }
+  .print-break-before {
+    break-before: page;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    overflow: visible !important;
+  }
+  body.printing-receipt * {
+    visibility: hidden !important;
+  }
+  body.printing-receipt #printable-receipt-sheet,
+  body.printing-receipt #printable-receipt-sheet * {
+    visibility: visible !important;
+  }
+  body.printing-receipt #printable-receipt-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 28px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    z-index: 99999 !important;
+  }
+}
