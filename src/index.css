@@ -159,7 +159,8 @@
     overflow: visible !important;
   }
   body.printing-receipt *,
-  body.printing-profile * {
+  body.printing-profile *,
+  body.printing-tithes * {
     visibility: hidden !important;
   }
   body.printing-profile [role="dialog"],
@@ -173,8 +174,30 @@
   body.printing-receipt #printable-receipt-sheet,
   body.printing-receipt #printable-receipt-sheet *,
   body.printing-profile #printable-profile-sheet,
-  body.printing-profile #printable-profile-sheet * {
+  body.printing-profile #printable-profile-sheet *,
+  body.printing-tithes #printable-tithes-sheet,
+  body.printing-tithes #printable-tithes-sheet * {
     visibility: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body.printing-tithes #printable-tithes-sheet {
+    display: block !important;
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    z-index: 99999 !important;
+    color-scheme: light !important;
   }
   body.printing-receipt #printable-receipt-sheet {
     position: fixed !important;

@@ -24,6 +24,7 @@ import {
   AlertCircle,
   Pencil,
   Trash2,
+  Eye,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
@@ -35,7 +36,7 @@ import {
   SYSTEM_LOGO_URL,
   TITHES_EXPENSE_ACCOUNTS,
 } from '../lib/constants';
-import { exportToExcel, formatCurrency, todayIsoDate } from '../lib/utils';
+import { exportToExcel, formatCurrency, todayIsoDate, triggerTithesPrint } from '../lib/utils';
 import {
   createPaymentVoucher,
   deleteTithesExpenseItem,
@@ -121,6 +122,21 @@ function formatOrdinalDate(isoDate: string): string {
             : 'th';
   const monthName = MONTH_NAMES[m - 1] || '';
   return `${d}${suffix} ${monthName}, ${y}`;
+}
+
+function formatLongDate(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  const monthName = MONTH_NAMES[m - 1] || '';
+  return `${monthName} ${d}, ${y}`;
+}
+
+function formatStatementNumber(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return safe.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 function getSundaysInMonth(year: number, monthIndex: number): string[] {
@@ -256,6 +272,7 @@ export function TithesStatementView() {
   const [deleteTarget, setDeleteTarget] = useState<TithesExpenseEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const [expenseForm, setExpenseForm] = useState<{
     expenseKey: 'light_bill' | 'water_bill' | 'communion' | 'other';
@@ -860,8 +877,410 @@ export function TithesStatementView() {
     });
   };
 
+  const statementDateDisplay = formatLongDate(tithesStatement.period.periodEndDate);
+  const weekCollections = [0, 1, 2, 3, 4].map(
+    (idx) => tithesStatement.weeklySchedules[idx]?.weekTotal ?? 0
+  );
+  const districtDisplay = settings?.district || 'Zion Central District';
+  const assemblyDisplay = settings?.churchName || 'COP Zion Assembly';
+  const monthEndingDisplay = `${MONTH_NAMES[selectedMonth].toUpperCase()} ${selectedYear}`;
+
+  const renderOfficialStatementSheet = (sheetId?: string, extraClassName = '') => (
+    <div
+      id={sheetId}
+      className={`bg-white text-slate-900 ${extraClassName}`}
+      style={{ colorScheme: 'light' }}
+    >
+      {/* Colorized COP Masthead with App Logo */}
+      <div className="rounded-lg overflow-hidden border-2 border-[#0b1f44] mb-3">
+        <div
+          className="px-4 py-2.5 flex items-center justify-between gap-3 text-white border-b-[3px] border-[#eab308]"
+          style={{
+            background: 'linear-gradient(90deg, #091836 0%, #0e2a5c 55%, #16408a 100%)',
+          }}
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-full bg-[#07142d] border-2 border-[#fbbf24] p-1 flex items-center justify-center shrink-0 shadow-sm">
+              <img
+                src={SYSTEM_LOGO_URL}
+                alt="The Church of Pentecost logo"
+                className="w-full h-full object-contain"
+              />
+            </div>
+            <div>
+              <div className="text-[17px] font-extrabold tracking-wide leading-tight text-white">
+                The Church of Pentecost
+              </div>
+              <div className="mt-0.5 flex items-center gap-2">
+                <span className="inline-block px-2 py-0.5 rounded bg-[#fbbf24] text-[#091836] text-[10px] font-extrabold uppercase tracking-[0.18em]">
+                  Tithes Statement
+                </span>
+                <span className="text-[10.5px] font-medium text-blue-100">
+                  {settings?.area || 'Official Monthly Remittance Return'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="text-right shrink-0">
+            <div className="text-[10px] uppercase tracking-wider font-semibold text-amber-200">
+              Statement Period
+            </div>
+            <div className="text-xs font-bold text-white mt-0.5">
+              {tithesStatement.period.periodSummaryLabel}
+            </div>
+            <div className="text-[10px] text-blue-200 font-mono mt-0.5">
+              Currency: {currency}
+            </div>
+          </div>
+        </div>
+
+        {/* Metadata Bar: District, Assembly, Date, Month Ending */}
+        <div className="bg-[#f8fafc] px-4 py-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-[11.5px] border-t border-slate-200">
+          <div className="flex items-baseline gap-2">
+            <span className="font-semibold text-[#0e2a5c] shrink-0">District</span>
+            <span className="flex-1 border-b border-slate-500 pb-0.5 text-center font-bold uppercase text-slate-950">
+              {districtDisplay}
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="font-semibold text-[#0e2a5c] shrink-0">Assembly</span>
+            <span className="flex-1 border-b border-slate-500 pb-0.5 text-center font-bold uppercase text-slate-950">
+              {assemblyDisplay}
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="font-semibold text-[#0e2a5c] shrink-0">Date</span>
+            <span className="flex-1 border-b border-slate-500 pb-0.5 text-center font-semibold text-slate-900">
+              {statementDateDisplay}
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="font-semibold text-[#0e2a5c] shrink-0">Month Ending</span>
+            <span className="flex-1 border-b border-slate-500 pb-0.5 text-center font-bold uppercase text-[#0e2a5c]">
+              {monthEndingDisplay}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Official Lines 1–16 Statement Table */}
+      <table className="w-full border-collapse border-2 border-[#0b1f44] text-[11.5px] leading-tight">
+        <colgroup>
+          <col style={{ width: '54%' }} />
+          <col style={{ width: '23%' }} />
+          <col style={{ width: '23%' }} />
+        </colgroup>
+        <tbody>
+          {/* CASH RECEIVED SECTION */}
+          <tr className="bg-[#dbeafe] text-[#0b1f44]">
+            <td className="py-1 px-2.5 font-extrabold uppercase tracking-wider border-b border-[#0b1f44]/40">
+              <span className="inline-block w-6" />
+              CASH RECEIVED
+            </td>
+            <td className="border-l-2 border-r border-b border-[#0b1f44] bg-[#eff6ff] py-1 px-2 text-center text-[9.5px] font-bold uppercase tracking-wider text-[#1e40af]">
+              Collections / Deductions
+            </td>
+            <td className="border-b border-[#0b1f44] bg-[#e0f2fe] py-1 px-2 text-center text-[9.5px] font-bold uppercase tracking-wider text-[#0b1f44]">
+              Summary Totals
+            </td>
+          </tr>
+
+          {[
+            { num: 1, label: '1st Week Collections', val: weekCollections[0] },
+            { num: 2, label: '2nd Week Collections', val: weekCollections[1] },
+            { num: 3, label: '3rd Week Collections', val: weekCollections[2] },
+            { num: 4, label: '4th Week Collections', val: weekCollections[3] },
+            { num: 5, label: '5th Week Collections', val: weekCollections[4] },
+          ].map((row, i) => (
+            <tr key={row.num} className={i % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
+              <td className="py-1 px-2.5 border-b border-slate-200 text-slate-900">
+                <span className="inline-block w-6 font-mono font-semibold text-[#1e40af]">
+                  {row.num}
+                </span>
+                <span>{row.label}</span>
+              </td>
+              <td className="py-1 px-2 border-l-2 border-r border-b border-[#0b1f44] bg-white">
+                <div className="flex items-center justify-between font-mono tabular-nums">
+                  <span className="text-[10px] font-semibold text-[#1e40af]">{currency}</span>
+                  <span className="font-medium text-slate-950">
+                    {formatStatementNumber(row.val)}
+                  </span>
+                </div>
+              </td>
+              <td className="border-b border-slate-100 bg-slate-50/40" />
+            </tr>
+          ))}
+
+          {/* Line 6: Total Tithes */}
+          <tr className="bg-[#f0fdf4]">
+            <td className="py-1.5 px-2.5 border-b border-[#0b1f44]/50 font-bold text-[#0b1f44]">
+              <span className="inline-block w-6 font-mono text-[#047857]">6</span>
+              <span>Total Tithes</span>
+            </td>
+            <td
+              className="border-l-2 border-r border-b border-[#0b1f44]"
+              style={{
+                background: 'linear-gradient(135deg, #cbd5e1 0%, #94a3b8 100%)',
+              }}
+            />
+            <td className="py-1.5 px-2 border-b border-[#0b1f44] bg-[#dcfce7]">
+              <div className="flex items-center justify-between font-mono tabular-nums font-bold text-[#065f46]">
+                <span className="text-[10px]">{currency}</span>
+                <span>{formatStatementNumber(tithesStatement.grossMonthlyTithes)}</span>
+              </div>
+            </td>
+          </tr>
+
+          {/* DEDUCT LOCAL EXPENSES SECTION */}
+          <tr className="bg-[#ffe4e6] text-[#9f1239]">
+            <td className="py-1 px-2.5 font-extrabold uppercase tracking-wider border-b border-[#0b1f44]/30">
+              <span className="inline-block w-6" />
+              DEDUCT LOCAL EXPENSES
+            </td>
+            <td className="border-l-2 border-r border-b border-[#0b1f44] bg-[#fff1f2]" />
+            <td className="border-b border-slate-100 bg-white" />
+          </tr>
+
+          {[
+            { num: 7, label: 'Light', val: tithesStatement.totalsByBucket.light_bill.total },
+            { num: 8, label: 'Water', val: tithesStatement.totalsByBucket.water_bill.total },
+            { num: 9, label: 'Communion', val: tithesStatement.totalsByBucket.communion.total },
+          ].map((row) => (
+            <tr key={row.num} className="bg-white">
+              <td className="py-1 px-2.5 border-b border-slate-200 text-slate-900">
+                <span className="inline-block w-6 font-mono font-semibold text-[#be123c]">
+                  {row.num}
+                </span>
+                <span>{row.label}</span>
+              </td>
+              <td className="py-1 px-2 border-l-2 border-r border-b border-[#0b1f44] bg-[#fff1f2]/75">
+                <div className="flex items-center justify-between font-mono tabular-nums text-[#be123c]">
+                  <span className="text-[10px] font-semibold">{currency}</span>
+                  <span className="font-semibold">{formatStatementNumber(row.val)}</span>
+                </div>
+              </td>
+              <td className="border-b border-slate-100 bg-white" />
+            </tr>
+          ))}
+
+          {/* Line 10: Total Expenses */}
+          <tr className="bg-[#fff1f2]">
+            <td className="py-1 px-2.5 border-b border-slate-300 font-bold text-[#881337]">
+              <span className="inline-block w-6 font-mono">10</span>
+              <span>
+                Total Expenses
+                {tithesStatement.totalsByBucket.other.total > 0 && (
+                  <span className="ml-1.5 text-[9.5px] font-normal text-[#9f1239]">
+                    (incl. Other: {currency}{' '}
+                    {formatStatementNumber(tithesStatement.totalsByBucket.other.total)})
+                  </span>
+                )}
+              </span>
+            </td>
+            <td className="py-1 px-2 border-l-2 border-r border-b border-[#0b1f44] bg-[#ffe4e6]">
+              <div className="flex items-center justify-between font-mono tabular-nums font-bold text-[#881337]">
+                <span className="text-[10px]">{currency}</span>
+                <span>{formatStatementNumber(tithesStatement.totalTithesExpenses)}</span>
+              </div>
+            </td>
+            <td className="border-b border-slate-200 bg-white" />
+          </tr>
+
+          {/* Line 11: Gross Tithes */}
+          <tr className="bg-[#eff6ff]">
+            <td className="py-1.5 px-2.5 border-b border-[#0b1f44]/50 font-bold text-[#0b1f44]">
+              <span className="inline-block w-6 font-mono text-[#1d4ed8]">11</span>
+              <span>Gross Tithes</span>
+            </td>
+            <td className="border-l-2 border-r border-b border-[#0b1f44] bg-white" />
+            <td className="py-1.5 px-2 border-b border-[#0b1f44] bg-[#dbeafe]">
+              <div className="flex items-center justify-between font-mono tabular-nums font-bold text-[#0b1f44]">
+                <span className="text-[10px]">{currency}</span>
+                <span>{formatStatementNumber(tithesStatement.grossTithesBalance)}</span>
+              </div>
+            </td>
+          </tr>
+
+          {/* ALLOWABLE DEDUCTIONS SECTION */}
+          <tr className="bg-[#fef3c7] text-[#92400e]">
+            <td className="py-1 px-2.5 font-extrabold uppercase tracking-wider border-b border-[#0b1f44]/30">
+              <span className="inline-block w-6" />
+              ALLOWABLE DEDUCTIONS
+            </td>
+            <td className="border-l-2 border-r border-b border-[#0b1f44] bg-[#fffbeb]" />
+            <td className="border-b border-slate-100 bg-white" />
+          </tr>
+
+          {/* Line 12: Local Development Fund 10% */}
+          <tr className="bg-white">
+            <td className="py-1 px-2.5 border-b border-slate-200 text-slate-900">
+              <span className="inline-block w-6 font-mono font-semibold text-[#b45309]">12</span>
+              <span>Local Development Fund 10%</span>
+            </td>
+            <td className="py-1 px-2 border-l-2 border-r border-b border-[#0b1f44] bg-[#fffbeb]">
+              <div className="flex items-center justify-between font-mono tabular-nums text-[#92400e]">
+                <span className="text-[10px] font-semibold">{currency}</span>
+                <span className="font-semibold">
+                  {formatStatementNumber(tithesStatement.ldfAmount)}
+                </span>
+              </div>
+            </td>
+            <td className="border-b border-slate-200 bg-white" />
+          </tr>
+
+          {/* Line 13: Net Tithes to District Office */}
+          <tr className="bg-[#eff6ff]">
+            <td className="py-1.5 px-2.5 border-b border-slate-300 font-bold text-[#0b1f44]">
+              <span className="inline-block w-6 font-mono text-[#1d4ed8]">13</span>
+              <span>Net Tithes to District Office</span>
+            </td>
+            <td className="border-l-2 border-r border-b border-[#0b1f44] bg-white" />
+            <td className="py-1.5 px-2 border-b border-[#0b1f44] bg-[#dbeafe]">
+              <div className="flex items-center justify-between font-mono tabular-nums font-bold text-[#0b1f44]">
+                <span className="text-[10px]">{currency}</span>
+                <span>{formatStatementNumber(tithesStatement.netTithes)}</span>
+              </div>
+            </td>
+          </tr>
+
+          {/* Line 14: Missions Offering */}
+          <tr className="bg-white">
+            <td className="py-1.5 px-2.5 border-b border-slate-300 text-slate-900">
+              <span className="inline-block w-6 font-mono font-semibold text-[#047857]">14</span>
+              <span>Missions Offering</span>
+            </td>
+            <td className="py-1.5 px-2 border-l-2 border-r border-b border-[#0b1f44] bg-[#ecfdf5]">
+              <div className="flex items-center justify-between font-mono tabular-nums text-[#065f46]">
+                <span className="text-[10px] font-semibold">{currency}</span>
+                <span className="font-semibold">
+                  {formatStatementNumber(tithesStatement.monthlyMissionsOffering)}
+                </span>
+              </div>
+            </td>
+            <td className="border-b border-[#0b1f44]/50 bg-white" />
+          </tr>
+
+          {/* Line 15: Total Net Tithes and Missions Offering */}
+          <tr className="bg-[#ecfdf5]">
+            <td className="py-1.5 px-2.5 border-b border-[#0b1f44]/50 font-bold text-[#065f46]">
+              <span className="inline-block w-6 font-mono">15</span>
+              <span>Total Net Tithes and Missions Offering</span>
+            </td>
+            <td
+              className="border-l-2 border-r border-b border-[#0b1f44]"
+              style={{
+                background: 'linear-gradient(135deg, #cbd5e1 0%, #94a3b8 100%)',
+              }}
+            />
+            <td className="py-1.5 px-2 border-b border-[#0b1f44] bg-[#d1fae5]">
+              <div className="flex items-center justify-between font-mono tabular-nums font-bold text-[#065f46]">
+                <span className="text-[10px]">{currency}</span>
+                <span>{formatStatementNumber(tithesStatement.summaryTotal)}</span>
+              </div>
+            </td>
+          </tr>
+
+          {/* Line 16: Amount Payable */}
+          <tr className="bg-[#eff6ff]">
+            <td className="py-2 px-2.5 font-extrabold text-[#0b1f44]">
+              <span className="inline-block w-6 font-mono text-[#1d4ed8]">16</span>
+              <span>Amount Payable (Lines 13 &amp; 14)</span>
+            </td>
+            <td
+              className="border-l-2 border-r border-[#0b1f44]"
+              style={{
+                background: 'linear-gradient(135deg, #94a3b8 0%, #64748b 100%)',
+              }}
+            />
+            <td className="py-2 px-2 bg-[#0b1f44] text-white">
+              <div className="flex items-center justify-between font-mono tabular-nums font-extrabold text-white">
+                <span className="text-[10px] text-[#fbbf24]">{currency}</span>
+                <span className="text-[12.5px]">
+                  {formatStatementNumber(tithesStatement.summaryTotal)}
+                </span>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      {/* Local Assembly Signatories */}
+      <div className="grid grid-cols-2 gap-8 pt-6 pb-3 text-[11px] text-slate-800">
+        <div>
+          <div className="flex items-end gap-2">
+            <span className="italic font-medium text-[#0e2a5c] shrink-0">Received by</span>
+            <span className="flex-1 border-b border-slate-700 h-4" />
+          </div>
+          <div className="text-center font-bold italic text-slate-900 mt-1 pl-12">
+            Presiding Elder
+          </div>
+        </div>
+        <div>
+          <div className="flex items-end gap-2">
+            <span className="italic font-medium text-[#0e2a5c] shrink-0">Prepared by</span>
+            <span className="flex-1 border-b border-slate-700 h-4" />
+          </div>
+          <div className="text-center font-bold italic text-slate-900 mt-1 pl-12">
+            Local Financial Secretary
+          </div>
+        </div>
+      </div>
+
+      {/* District Financial Secretary Receipt Section */}
+      <div className="border-2 border-[#0b1f44] rounded-md overflow-hidden mt-1">
+        <div className="bg-[#dbeafe] border-b border-[#0b1f44] py-1 px-3 text-center">
+          <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#0b1f44]">
+            RECEIPT
+          </div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#1e40af]">
+            (TO BE FILLED BY DISTRICT FINANCIAL SECRETARY)
+          </div>
+        </div>
+
+        <div className="px-4 py-2.5 space-y-2.5 text-[11px] italic text-slate-900 bg-white">
+          <div className="flex items-end gap-2">
+            <span className="shrink-0">Received by</span>
+            <span className="flex-1 border-b border-dotted border-slate-600 h-3.5" />
+            <span className="shrink-0">the sum of</span>
+            <span className="flex-1 border-b border-dotted border-slate-600 h-3.5" />
+          </div>
+
+          <div className="flex items-end gap-2">
+            <span className="flex-1 border-b border-dotted border-slate-600 h-3.5" />
+            <span className="shrink-0 font-semibold not-italic text-[#0b1f44]">Cedis</span>
+          </div>
+
+          <div className="flex items-end gap-2">
+            <span className="shrink-0">being Tithes and offerings for Month</span>
+            <span className="flex-1 border-b border-dotted border-slate-600 h-3.5" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-10 pt-2 items-end">
+            <div className="flex items-end gap-2">
+              <span className="shrink-0">Date</span>
+              <span className="flex-1 border-b border-dotted border-slate-600 h-3.5" />
+            </div>
+            <div>
+              <div className="border-b border-slate-800 h-4" />
+              <div className="text-center text-[10px] font-extrabold not-italic uppercase tracking-wider text-[#0b1f44] mt-1">
+                DIST. FINANCIAL SECRETARY
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Statutory Submission Note */}
+      <div className="mt-2.5 rounded-md bg-[#fffbeb] border border-[#f59e0b]/70 px-3 py-1.5 text-center text-[10px] font-bold text-[#78350f] leading-snug">
+        NOTE: The Monthly Statement must be completed and submitted with the Total Amount payable
+        (Line 16) to the District Office before the 9th Calendar day of every month.
+      </div>
+    </div>
+  );
+
   return (
-    <div className="space-y-6 print-sheet">
+    <div className="space-y-6">
       {/* Screen Header */}
       <div className="no-print">
         <PageHeader
@@ -874,7 +1293,19 @@ export function TithesStatementView() {
                 <FileSpreadsheet className="w-4 h-4" />
                 Export Excel
               </button>
-              <button type="button" onClick={() => window.print()} className={secondaryBtnClass}>
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(true)}
+                className={secondaryBtnClass}
+              >
+                <Eye className="w-4 h-4" />
+                Official Form Preview
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerTithesPrint()}
+                className={secondaryBtnClass}
+              >
                 <Printer className="w-4 h-4" />
                 Print Statement
               </button>
@@ -893,49 +1324,14 @@ export function TithesStatementView() {
         />
       </div>
 
-      {/* Official Print Letterhead (Visible Only When Printing) */}
-      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-5">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-14 h-14 rounded-full bg-[#0b1f44] p-1.5 flex items-center justify-center shrink-0">
-              <img
-                src={SYSTEM_LOGO_URL}
-                alt="The Church of Pentecost logo"
-                className="w-full h-full object-contain"
-              />
-            </div>
-            <div>
-              <div className="text-xs font-bold uppercase tracking-widest text-slate-600">
-                The Church of Pentecost
-              </div>
-              <h1 className="text-xl font-bold text-slate-950 leading-tight">
-                {settings?.churchName || 'COP Zion Assembly'}
-              </h1>
-              <div className="text-xs text-slate-600">
-                {settings?.district || 'Zion Central District'} · {settings?.area || 'Accra West Area'}
-              </div>
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="text-sm font-bold uppercase tracking-wide text-slate-950">
-              Monthly Tithes Statement
-            </div>
-            <div className="text-base font-bold font-mono text-slate-900 mt-0.5">{monthLabel}</div>
-            <div className="text-[11px] font-medium text-slate-700 mt-0.5">
-              {tithesStatement.period.periodSummaryLabel}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">
-              Printed on {todayIsoDate()} · Currency: {currency}
-            </div>
-          </div>
-        </div>
-      </div>
-
       {banner && (
         <div className="no-print">
           <Banner type={banner.type} message={banner.message} onDismiss={() => setBanner(null)} />
         </div>
       )}
+
+      {/* Screen-only Interactive Dashboard Wrapper */}
+      <div className="space-y-6 no-print">
 
       {/* Month & Quick Expense Toolbar */}
       <div className="no-print surface-card p-3.5 space-y-2.5">
@@ -1570,24 +1966,44 @@ export function TithesStatementView() {
         </div>
       </div>
 
-      {/* Official Print Signature Footer */}
-      <div className="hidden print:grid grid-cols-3 gap-8 pt-10 mt-8 border-t border-slate-300 text-xs text-slate-700">
-        <div>
-          <div className="h-10 border-b border-slate-400" />
-          <div className="font-bold text-slate-950 mt-1.5">Finance Secretary</div>
-          <div className="text-[11px] text-slate-500">Prepared By · Signature &amp; Date</div>
-        </div>
-        <div>
-          <div className="h-10 border-b border-slate-400" />
-          <div className="font-bold text-slate-950 mt-1.5">Presiding Elder</div>
-          <div className="text-[11px] text-slate-500">Verified By · Signature &amp; Date</div>
-        </div>
-        <div>
-          <div className="h-10 border-b border-slate-400" />
-          <div className="font-bold text-slate-950 mt-1.5">District / Local Pastor</div>
-          <div className="text-[11px] text-slate-500">Approved By · Signature &amp; Date</div>
-        </div>
       </div>
+
+      {/* Dedicated Single-Page Colorized Official Tithes Statement (Printed on US Letter) */}
+      {renderOfficialStatementSheet('printable-tithes-sheet', 'hidden print:block')}
+
+      {/* Official Form Preview Modal */}
+      <Modal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title={`Official COP Tithes Statement — ${monthLabel}`}
+        subtitle="Colorized single-page US Letter print layout with live church figures"
+        maxWidth="max-w-3xl"
+      >
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-3 sm:p-5 overflow-x-auto">
+            <div className="min-w-[580px] rounded-lg shadow-sm bg-white p-5">
+              {renderOfficialStatementSheet()}
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(false)}
+              className={secondaryBtnClass}
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerTithesPrint()}
+              className={primaryBtnClass}
+            >
+              <Printer className="w-4 h-4" />
+              Print 1-Page Statement
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Record / Edit Tithes Expense Modal */}
       <Modal

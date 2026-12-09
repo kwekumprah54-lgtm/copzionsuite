@@ -272,6 +272,22 @@ export function triggerProfilePrint(onBeforePrint?: () => void) {
   });
 }
 
+export function triggerTithesPrint(onBeforePrint?: () => void) {
+  onBeforePrint?.();
+  document.body.classList.add('printing-tithes');
+  const cleanup = () => {
+    document.body.classList.remove('printing-tithes');
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      window.print();
+      window.setTimeout(cleanup, 1500);
+    });
+  });
+}
+
 export function generateOpaqueToken(length = 24): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
   const bytes = new Uint8Array(length);
