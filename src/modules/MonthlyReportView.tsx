@@ -24,7 +24,7 @@ import {
   SYSTEM_LOGO_URL,
 } from '../lib/constants';
 import { exportToExcel, formatCurrency, todayIsoDate } from '../lib/utils';
-import { logAuditEvent } from '../services/firestoreService';
+import { logAuditEvent } from '../services/supabaseService';
 import {
   AnimatedProgressBar,
   Banner,

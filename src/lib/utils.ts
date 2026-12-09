@@ -166,9 +166,21 @@ export function generateOpaqueToken(length = 24): string {
   return Array.from(bytes, (b) => chars[b % chars.length]).join('');
 }
 
-export function formatTimestamp(ts?: { toDate?: () => Date } | null): string {
-  if (!ts || typeof ts.toDate !== 'function') return '—';
-  const d = ts.toDate();
+export function formatTimestamp(
+  ts?: string | Date | { toDate?: () => Date } | null
+): string {
+  if (!ts) return '—';
+  let d: Date;
+  if (typeof ts === 'string') {
+    d = new Date(ts);
+  } else if (ts instanceof Date) {
+    d = ts;
+  } else if (typeof ts.toDate === 'function') {
+    d = ts.toDate();
+  } else {
+    return '—';
+  }
+  if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('en-GB', {
     year: 'numeric',
     month: 'short',

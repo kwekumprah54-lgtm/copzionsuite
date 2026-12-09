@@ -22,7 +22,7 @@ import {
   createChildProfile,
   incrementChildAttendance,
   markBaptismCompleted,
-} from '../services/firestoreService';
+} from '../services/supabaseService';
 import {
   Banner,
   DatePicker,
@@ -163,7 +163,7 @@ export function ChildrenView() {
       <div className="bg-violet-50 dark:bg-violet-950/35 border border-violet-200/90 dark:border-violet-500/25 rounded-xl px-4 py-3 text-xs text-violet-950 dark:text-violet-200 flex items-center gap-2.5 shadow-2xs">
         <ShieldCheck className="w-4 h-4 text-violet-700 dark:text-violet-400 shrink-0" />
         <span>
-          Children records are access-restricted in Firestore Security Rules strictly to authorized
+          Children records are access-restricted in Supabase Row Level Security strictly to authorized
           Admin, Presiding Elder, Local Secretary, and Ministry Leader roles.
         </span>
       </div>

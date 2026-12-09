@@ -69,8 +69,10 @@ import {
   createOfficerUser,
   logAuditEvent,
   saveChurchSettings,
+  sendOfficerPasswordReset,
+  setCurrentAdminPassword,
   updateOfficerUserAndRules,
-} from '../services/firestoreService';
+} from '../services/supabaseService';
 import { DatePicker } from '../components/ui/DatePicker';
 import {
   Banner,
@@ -118,6 +120,8 @@ interface UserFormState {
   email: string;
   username: string;
   password: string;
+  confirmPassword: string;
+  currentPassword: string;
   active: boolean;
   gender: Gender | '';
   officerTitle: string;
@@ -140,6 +144,8 @@ function makeInitialFormState(): UserFormState {
     email: '',
     username: '',
     password: '',
+    confirmPassword: '',
+    currentPassword: '',
     active: true,
     gender: '',
     officerTitle: '',
@@ -191,7 +197,7 @@ function getInitials(name?: string): string {
 }
 
 export function UsersRolesView() {
-  const { profile, settings } = useAuth();
+  const { authUser, profile, settings } = useAuth();
   const { users } = useData();
   const isAdmin = profile?.role === 'admin';
 
@@ -214,7 +220,28 @@ export function UsersRolesView() {
   const [showPassword, setShowPassword] = useState(false);
   const [copiedPassword, setCopiedPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [savingPasswordOnly, setSavingPasswordOnly] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
+  const hasEmailIdentity = Boolean(
+    authUser?.identities?.some((id) => id.provider === 'email') ||
+      authUser?.app_metadata?.provider === 'email'
+  );
+  const [adminHasPassword, setAdminHasPassword] = useState<boolean>(hasEmailIdentity);
   const [modalError, setModalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAdminHasPassword(
+      Boolean(
+        authUser?.identities?.some((id) => id.provider === 'email') ||
+          authUser?.app_metadata?.provider === 'email'
+      )
+    );
+  }, [authUser]);
+
+  const adminHasGoogle = Boolean(
+    authUser?.identities?.some((id) => id.provider === 'google')
+  );
 
   const openCreateModal = () => {
     setEditingUser(null);
@@ -223,6 +250,7 @@ export function UsersRolesView() {
     setShowPassword(false);
     setCopiedPassword(false);
     setModalError(null);
+    setPasswordNotice(null);
     setModalTab('profile');
     setModalOpen(true);
   };
@@ -239,6 +267,8 @@ export function UsersRolesView() {
       email: target.email || '',
       username: target.username || '',
       password: '',
+      confirmPassword: '',
+      currentPassword: '',
       active: Boolean(target.active),
       gender: target.gender || '',
       officerTitle: target.officerTitle || '',
@@ -252,6 +282,7 @@ export function UsersRolesView() {
     setShowPassword(false);
     setCopiedPassword(false);
     setModalError(null);
+    setPasswordNotice(null);
     setModalTab(initialTab);
     setModalOpen(true);
   };
@@ -318,15 +349,87 @@ export function UsersRolesView() {
     });
   };
 
+  const handleSaveAdminPasswordOnly = async () => {
+    if (!profile || !isAdmin) return;
+    setModalError(null);
+    setPasswordNotice(null);
+    if (!form.password || form.password.length < 8) {
+      setModalError('Administrator password must be at least 8 characters long.');
+      return;
+    }
+    if (form.password !== form.confirmPassword) {
+      setModalError('New Password and Confirm Password do not match.');
+      return;
+    }
+    setSavingPasswordOnly(true);
+    try {
+      const outcome = await setCurrentAdminPassword(
+        form.password,
+        profile,
+        form.currentPassword || undefined
+      );
+      setAdminHasPassword(true);
+      setForm((prev) => ({ ...prev, password: '', confirmPassword: '', currentPassword: '' }));
+      setPasswordNotice(
+        outcome === 'created'
+          ? 'Administrator password created! You can now sign in with Email & Password as well as Google.'
+          : 'Administrator password updated successfully.'
+      );
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Unable to save Administrator password.');
+    } finally {
+      setSavingPasswordOnly(false);
+    }
+  };
+
+  const handleSendOfficerReset = async (targetEmail: string) => {
+    if (!profile || !isAdmin) return;
+    setModalError(null);
+    setPasswordNotice(null);
+    setSendingReset(true);
+    try {
+      await sendOfficerPasswordReset(targetEmail, profile);
+      setPasswordNotice(`Password reset link sent to ${targetEmail}.`);
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Unable to send password reset email.');
+    } finally {
+      setSendingReset(false);
+    }
+  };
+
   const handleSubmitModal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !isAdmin) return;
     setModalError(null);
+    setPasswordNotice(null);
+
+    const isEditingSelf = Boolean(editingUser && editingUser.uid === profile.uid);
+    if (isEditingSelf && (form.password || form.confirmPassword)) {
+      if (form.password.length < 8) {
+        setModalError('Administrator password must be at least 8 characters long.');
+        return;
+      }
+      if (form.password !== form.confirmPassword) {
+        setModalError('New Password and Confirm Password do not match.');
+        return;
+      }
+    }
+
     setSubmitting(true);
 
     try {
       const customPermissions: CustomPermissionsMap = { ...form.rules };
       if (editingUser) {
+        let passwordOutcome: 'created' | 'updated' | null = null;
+        if (isEditingSelf && form.password) {
+          passwordOutcome = await setCurrentAdminPassword(
+            form.password,
+            profile,
+            form.currentPassword || undefined
+          );
+          setAdminHasPassword(true);
+        }
+
         await updateOfficerUserAndRules(
           editingUser,
           {
@@ -349,7 +452,9 @@ export function UsersRolesView() {
         );
         setBanner({
           type: 'success',
-          message: `Updated ${form.displayName} (${form.position}) and applied user access rules.`,
+          message: passwordOutcome
+            ? `Updated ${form.displayName} and ${passwordOutcome === 'created' ? 'created' : 'updated'} Administrator password.`
+            : `Updated ${form.displayName} (${form.position}) and applied user access rules.`,
         });
         setModalOpen(false);
       } else {
@@ -460,10 +565,22 @@ export function UsersRolesView() {
         description="Provision church officer accounts, manage Presiding Elder, Local Secretary, and Financial Secretary positions, and assign custom module access rules per user."
         actions={
           isAdmin ? (
-            <button type="button" onClick={openCreateModal} className={primaryBtnClass}>
-              <UserPlus className="w-4 h-4" />
-              Add New User
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {profile && (
+                <button
+                  type="button"
+                  onClick={() => openEditModal(profile, 'profile')}
+                  className={secondaryBtnClass}
+                >
+                  <KeyRound className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  {adminHasPassword ? 'Update Admin Password' : 'Create Admin Password'}
+                </button>
+              )}
+              <button type="button" onClick={openCreateModal} className={primaryBtnClass}>
+                <UserPlus className="w-4 h-4" />
+                Add New User
+              </button>
+            </div>
           ) : undefined
         }
       />
@@ -513,9 +630,11 @@ export function UsersRolesView() {
       <div className="bg-blue-50 dark:bg-blue-950/35 border border-blue-200/90 dark:border-blue-500/30 rounded-xl px-4 py-3 text-xs text-blue-950 dark:text-blue-100 flex items-center gap-2.5 shadow-2xs">
         <ShieldCheck className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" />
         <span>
-          Enforced across both UI and Cloud Firestore Security Rules: passwords are managed solely by
-          Firebase Authentication (never stored in Firestore), and per-user access rules are synced
-          to admin-only <code className="mx-1 font-mono text-blue-800 dark:text-blue-300">/roleGrants</code> records.
+          Enforced across both UI and Supabase PostgreSQL Row Level Security: passwords are managed
+          solely by Supabase Authentication (never stored in database tables), and per-user access
+          rules are synced to admin-only{' '}
+          <code className="mx-1 font-mono text-blue-800 dark:text-blue-300">role_grants</code>{' '}
+          records.
         </span>
       </div>
 
@@ -849,9 +968,9 @@ export function UsersRolesView() {
                 </div>
                 {isEmailProviderError && (
                   <div className="pl-6 text-[11px] text-rose-800 dark:text-rose-200/90 space-y-1">
-                    <div className="font-semibold">Quick Firebase Console Setup (1 minute):</div>
-                    <div>1. Open your project in Firebase Console &rarr; Authentication &rarr; Sign-in method.</div>
-                    <div>2. Click &ldquo;Email/Password&rdquo;, toggle Enable ON, and click Save.</div>
+                    <div className="font-semibold">Quick Supabase Auth Setup (1 minute):</div>
+                    <div>1. Open your project in Supabase Dashboard &rarr; Authentication &rarr; Providers.</div>
+                    <div>2. Click &ldquo;Email&rdquo;, ensure Email Provider &amp; Sign-ups are enabled, and Save.</div>
                     <div>3. Return here and click &ldquo;Create Officer Account&rdquo; again.</div>
                   </div>
                 )}
@@ -1115,7 +1234,7 @@ export function UsersRolesView() {
                       />
                       {editingUser && (
                         <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                          Login email is tied to Firebase Authentication and cannot be changed here.
+                          Login email is tied to Supabase Authentication and cannot be changed here.
                         </p>
                       )}
                     </div>
@@ -1138,7 +1257,7 @@ export function UsersRolesView() {
                       />
                     </div>
 
-                    {!editingUser && (
+                    {!editingUser ? (
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
                           <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
@@ -1194,8 +1313,165 @@ export function UsersRolesView() {
                           </div>
                         </div>
                         <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                          Stored securely by Firebase Authentication only — never saved in database records.
+                          Stored securely by Supabase Authentication only — never saved in database tables.
                         </p>
+                      </div>
+                    ) : editingUser.uid === profile?.uid ? (
+                      <div className="rounded-xl border border-indigo-200/90 dark:border-indigo-500/30 bg-white/90 dark:bg-slate-900/75 p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-slate-100">
+                            <KeyRound className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                            <span>
+                              {adminHasPassword
+                                ? 'Update Administrator Password'
+                                : 'Create Administrator Password'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const pwd = generateStrongPassword();
+                              setForm((prev) => ({ ...prev, password: pwd, confirmPassword: pwd }));
+                              setShowPassword(true);
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            Generate Strong
+                          </button>
+                        </div>
+
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                          {adminHasPassword
+                            ? 'Email & Password sign-in is active for your Administrator account. Enter a new password below to update it.'
+                            : 'Create a password for your Administrator account so you can sign in with Email & Password in addition to Google.'}
+                        </p>
+
+                        {passwordNotice && (
+                          <div className="rounded-lg border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>{passwordNotice}</span>
+                          </div>
+                        )}
+
+                        {adminHasPassword && !adminHasGoogle && (
+                          <div>
+                            <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
+                              Current Password
+                            </label>
+                            <input
+                              type={showPassword ? 'text' : 'password'}
+                              autoComplete="current-password"
+                              value={form.currentPassword}
+                              onChange={(e) =>
+                                setForm((prev) => ({ ...prev, currentPassword: e.target.value }))
+                              }
+                              placeholder="Enter current password"
+                              className={`${inputClass} font-mono text-xs`}
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
+                            {adminHasPassword ? 'New Password' : 'Create Password'}
+                          </label>
+                          <div className="relative">
+                            <input
+                              type={showPassword ? 'text' : 'password'}
+                              minLength={8}
+                              autoComplete="new-password"
+                              value={form.password}
+                              onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))}
+                              placeholder="Minimum 8 characters"
+                              className={`${inputClass} pr-16 font-mono text-xs`}
+                            />
+                            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                              {form.password && (
+                                <button
+                                  type="button"
+                                  onClick={handleCopyPassword}
+                                  title="Copy password"
+                                  className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                                >
+                                  {copiedPassword ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setShowPassword((v) => !v)}
+                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                              >
+                                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
+                            Confirm Password
+                          </label>
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            minLength={8}
+                            autoComplete="new-password"
+                            value={form.confirmPassword}
+                            onChange={(e) =>
+                              setForm((prev) => ({ ...prev, confirmPassword: e.target.value }))
+                            }
+                            placeholder="Re-enter password"
+                            className={`${inputClass} font-mono text-xs`}
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={savingPasswordOnly || !form.password || !form.confirmPassword}
+                          onClick={handleSaveAdminPasswordOnly}
+                          className={`w-full py-2 ${secondaryBtnClass} justify-center text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-500/40`}
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          {savingPasswordOnly
+                            ? 'Saving Password...'
+                            : adminHasPassword
+                              ? 'Update Administrator Password'
+                              : 'Create Administrator Password'}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/60 p-3.5 space-y-2.5">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+                          <KeyRound className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                          <span>Password Reset</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                          Send a secure Supabase password setup / reset email directly to{' '}
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">
+                            {editingUser.email}
+                          </span>
+                          .
+                        </p>
+                        {passwordNotice && (
+                          <div className="rounded-lg border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>{passwordNotice}</span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          disabled={sendingReset}
+                          onClick={() => handleSendOfficerReset(editingUser.email)}
+                          className={`w-full py-2 ${secondaryBtnClass} justify-center`}
+                        >
+                          <Mail className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                          {sendingReset ? 'Sending Reset Email...' : 'Send Password Reset Email'}
+                        </button>
                       </div>
                     )}
 
@@ -1868,7 +2144,7 @@ export function SettingsAuditView() {
         },
         profile
       );
-      setBanner({ type: 'success', message: 'Church assembly settings saved to Firestore.' });
+      setBanner({ type: 'success', message: 'Church assembly settings saved successfully.' });
     } catch (err) {
       setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Unable to update settings.' });
     } finally {
@@ -1877,7 +2153,7 @@ export function SettingsAuditView() {
   };
 
   const sortedAudit = [...auditLogs].sort(
-    (a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0)
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
   );
 
   return (
@@ -2081,7 +2357,7 @@ export function SettingsAuditView() {
         ) : (
           <SectionCard
             title="Append-Only Security & Activity Log"
-            subtitle="Immutable via Firestore Rules (update and delete denied)"
+            subtitle="Immutable via Supabase Row Level Security (update and delete denied)"
             accent="navy"
             noPadding
             action={

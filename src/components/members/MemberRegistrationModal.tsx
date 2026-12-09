@@ -1322,7 +1322,7 @@ export function MemberRegistrationModal({
               </button>
               <button type="submit" disabled={saving} className={primaryBtnClass}>
                 {saving
-                  ? 'Saving to Firestore...'
+                  ? 'Saving member record...'
                   : editingMember
                     ? 'Update Member'
                     : 'Save Member'}

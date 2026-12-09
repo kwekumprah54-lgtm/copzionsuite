@@ -1,9 +1,12 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
-import { db } from '../lib/firebase';
-import { DEFAULT_ASSEMBLY_ID } from '../lib/constants';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { DEFAULT_ASSEMBLY_ID, DEFAULT_CHART_OF_ACCOUNTS } from '../lib/constants';
 import { hasPermission } from '../lib/permissions';
-import { syncAllMemberPortalProfiles } from '../services/firestoreService';
+import {
+  fromSnakeRows,
+  subscribeDataChanges,
+  syncAllMemberPortalProfiles,
+} from '../services/supabaseService';
 import { useAuth } from './AuthContext';
 import type {
   AssetMaintenance,
@@ -46,12 +49,13 @@ interface DataContextValue {
   users: UserProfile[];
   auditLogs: AuditLog[];
   loadingData: boolean;
+  refreshData: () => Promise<void>;
 }
 
 const DataContext = createContext<DataContextValue | null>(null);
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
-  const { profile, settings } = useAuth();
+  const { profile, settings, authMode } = useAuth();
   const lastPortalSyncSigRef = useRef<string>('');
   const [members, setMembers] = useState<Member[]>([]);
   const [converts, setConverts] = useState<NewConvert[]>([]);
@@ -73,106 +77,230 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
+  const canViewChildren = Boolean(profile && hasPermission(profile, 'children', 'view'));
+  const canViewFinance = Boolean(
+    profile &&
+      (hasPermission(profile, 'finance', 'view') ||
+        hasPermission(profile, 'monthly_report', 'view') ||
+        hasPermission(profile, 'tithes_statement', 'view'))
+  );
+  const canViewUsers = profile?.role === 'admin';
+  const canViewAudit = profile?.role === 'admin' || profile?.role === 'presiding_elder';
+
+  const fetchTable = useCallback(
+    async <T,>(
+      table: string,
+      setter: React.Dispatch<React.SetStateAction<T[]>>,
+      maxRows = 500,
+      filterByAssembly = true,
+      orderCol?: string
+    ) => {
+      if (!isSupabaseConfigured) return;
+      let q = supabase.from(table).select('*');
+      if (filterByAssembly) {
+        q = q.eq('assembly_id', DEFAULT_ASSEMBLY_ID);
+      }
+      if (orderCol) {
+        q = q.order(orderCol, { ascending: false });
+      }
+      const { data, error } = await q.limit(maxRows);
+      if (error) {
+        console.warn(`Supabase fetch warning on ${table}:`, error.message);
+        return;
+      }
+      setter(fromSnakeRows<T>(data as Record<string, unknown>[]));
+    },
+    []
+  );
+
+  const refreshSpecificTables = useCallback(
+    async (tables?: string[]) => {
+      if (
+        !isSupabaseConfigured ||
+        !profile ||
+        !profile.active ||
+        profile.role === 'pending' ||
+        profile.role === 'member'
+      ) {
+        return;
+      }
+
+      const want = (t: string) => !tables || tables.includes(t);
+      const jobs: Promise<void>[] = [];
+
+      if (want('members')) jobs.push(fetchTable<Member>('members', setMembers));
+      if (want('converts')) jobs.push(fetchTable<NewConvert>('converts', setConverts));
+      if (want('visitors')) jobs.push(fetchTable<Visitor>('visitors', setVisitors));
+      if (want('baptisms')) jobs.push(fetchTable<BaptismRecord>('baptisms', setBaptisms));
+      if (want('attendance_sessions')) {
+        jobs.push(fetchTable<AttendanceSession>('attendance_sessions', setAttendanceSessions));
+      }
+      if (want('attendance_records')) {
+        jobs.push(fetchTable<AttendanceRecord>('attendance_records', setAttendanceRecords, 1000));
+      }
+      if (want('assets')) jobs.push(fetchTable<ChurchAsset>('assets', setAssets));
+      if (want('asset_maintenance')) {
+        jobs.push(fetchTable<AssetMaintenance>('asset_maintenance', setAssetMaintenance));
+      }
+      if (want('sms_campaigns')) {
+        jobs.push(fetchTable<SmsCampaign>('sms_campaigns', setSmsCampaigns));
+      }
+
+      if (canViewChildren && want('children')) {
+        jobs.push(fetchTable<ChildProfile>('children', setChildrenList));
+      } else if (!canViewChildren) {
+        setChildrenList([]);
+      }
+
+      if (canViewFinance) {
+        if (want('accounts')) jobs.push(fetchTable<ChartAccount>('accounts', setAccounts));
+        if (want('journal_entries')) {
+          jobs.push(fetchTable<JournalEntry>('journal_entries', setJournalEntries));
+        }
+        if (want('transactions')) {
+          jobs.push(fetchTable<FinanceTransaction>('transactions', setTransactions));
+        }
+        if (want('payment_vouchers')) {
+          jobs.push(fetchTable<PaymentVoucher>('payment_vouchers', setPaymentVouchers));
+        }
+        if (want('bank_deposits')) {
+          jobs.push(fetchTable<BankDeposit>('bank_deposits', setBankDeposits));
+        }
+        if (want('budgets')) {
+          jobs.push(fetchTable<BudgetAllocation>('budgets', setBudgets));
+        }
+      } else {
+        setAccounts([]);
+        setJournalEntries([]);
+        setTransactions([]);
+        setPaymentVouchers([]);
+        setBankDeposits([]);
+        setBudgets([]);
+      }
+
+      if (canViewUsers && want('users')) {
+        jobs.push(fetchTable<UserProfile>('users', setUsers, 200, false));
+      } else if (!canViewUsers) {
+        setUsers([]);
+      }
+
+      if (canViewAudit && want('audit_logs')) {
+        jobs.push(fetchTable<AuditLog>('audit_logs', setAuditLogs, 300, true, 'created_at'));
+      } else if (!canViewAudit) {
+        setAuditLogs([]);
+      }
+
+      await Promise.all(jobs);
+    },
+    [profile, canViewChildren, canViewFinance, canViewUsers, canViewAudit, fetchTable]
+  );
+
+  const refreshData = useCallback(async () => {
+    await refreshSpecificTables();
+  }, [refreshSpecificTables]);
+
   useEffect(() => {
-    if (!profile || !profile.active || profile.role === 'pending' || profile.role === 'member') {
+    if (
+      !profile ||
+      !profile.active ||
+      profile.role === 'pending' ||
+      profile.role === 'member'
+    ) {
       setLoadingData(false);
       return;
     }
 
-    setLoadingData(true);
-    const unsubs: Array<() => void> = [];
+    if (!isSupabaseConfigured || authMode === 'server_admin') {
+      setUsers(canViewUsers ? [profile] : []);
+      if (canViewFinance) {
+        setAccounts(
+          DEFAULT_CHART_OF_ACCOUNTS.map((a) => ({
+            id: `acct_${a.code}`,
+            assemblyId: DEFAULT_ASSEMBLY_ID,
+            code: a.code,
+            name: a.name,
+            accountType: a.accountType,
+            category: a.category,
+            ministry: a.ministry,
+            active: true,
+            createdByUid: profile.uid,
+          }))
+        );
+      }
+      setLoadingData(false);
+      return;
+    }
 
-    const subscribe = <T extends { id: string }>(
-      colName: string,
-      setter: React.Dispatch<React.SetStateAction<T[]>>,
-      maxRows = 500,
-      customFilter?: { field: string; value: string }
-    ) => {
-      const f = customFilter ?? { field: 'assemblyId', value: DEFAULT_ASSEMBLY_ID };
-      const q = query(collection(db, colName), where(f.field, '==', f.value), limit(maxRows));
-      const u = onSnapshot(
-        q,
-        (snap) => {
-          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) })) as T[];
-          setter(rows);
-        },
-        (err) => {
-          console.warn(`Listener error on ${colName}:`, err.message);
+    let cancelled = false;
+    setLoadingData(true);
+
+    void refreshSpecificTables().finally(() => {
+      if (!cancelled) setLoadingData(false);
+    });
+
+    // Immediate UI updates whenever any local service writes to a table
+    const unsubLocal = subscribeDataChanges((tables) => {
+      void refreshSpecificTables(tables);
+    });
+
+    // Live cross-tab / multi-officer synchronization via Supabase Realtime
+    const watchedTables = [
+      'members',
+      'converts',
+      'visitors',
+      'baptisms',
+      'attendance_sessions',
+      'attendance_records',
+      'assets',
+      'asset_maintenance',
+      'sms_campaigns',
+      ...(canViewChildren ? ['children'] : []),
+      ...(canViewFinance
+        ? [
+            'accounts',
+            'journal_entries',
+            'transactions',
+            'payment_vouchers',
+            'bank_deposits',
+            'budgets',
+          ]
+        : []),
+      ...(canViewUsers ? ['users'] : []),
+      ...(canViewAudit ? ['audit_logs'] : []),
+    ];
+
+    const channel = supabase.channel(`assembly_realtime_${profile.uid}`);
+    for (const table of watchedTables) {
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table },
+        () => {
+          void refreshSpecificTables([table]);
         }
       );
-      unsubs.push(u);
-    };
-
-    subscribe<Member>('members', setMembers);
-    subscribe<NewConvert>('converts', setConverts);
-    subscribe<Visitor>('visitors', setVisitors);
-    subscribe<BaptismRecord>('baptisms', setBaptisms);
-    subscribe<AttendanceSession>('attendanceSessions', setAttendanceSessions);
-    subscribe<AttendanceRecord>('attendanceRecords', setAttendanceRecords, 1000);
-    subscribe<ChurchAsset>('assets', setAssets);
-    subscribe<AssetMaintenance>('assetMaintenance', setAssetMaintenance);
-    subscribe<SmsCampaign>('smsCampaigns', setSmsCampaigns);
-
-    if (hasPermission(profile, 'children', 'view')) {
-      subscribe<ChildProfile>('children', setChildrenList);
-    } else {
-      setChildrenList([]);
     }
-
-    if (
-      hasPermission(profile, 'finance', 'view') ||
-      hasPermission(profile, 'monthly_report', 'view') ||
-      hasPermission(profile, 'tithes_statement', 'view')
-    ) {
-      subscribe<ChartAccount>('accounts', setAccounts);
-      subscribe<JournalEntry>('journalEntries', setJournalEntries);
-      subscribe<FinanceTransaction>('transactions', setTransactions);
-      subscribe<PaymentVoucher>('paymentVouchers', setPaymentVouchers);
-      subscribe<BankDeposit>('bankDeposits', setBankDeposits);
-      subscribe<BudgetAllocation>('budgets', setBudgets);
-    } else {
-      setAccounts([]);
-      setJournalEntries([]);
-      setTransactions([]);
-      setPaymentVouchers([]);
-      setBankDeposits([]);
-      setBudgets([]);
-    }
-
-    if (profile.role === 'admin') {
-      const uq = query(collection(db, 'users'), limit(200));
-      unsubs.push(
-        onSnapshot(
-          uq,
-          (snap) => {
-            setUsers(
-              snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserProfile, 'id'>) }))
-            );
-          },
-          (err) => console.warn('Users listener error:', err.message)
-        )
-      );
-    } else {
-      setUsers([]);
-    }
-
-    if (profile.role === 'admin' || profile.role === 'presiding_elder') {
-      subscribe<AuditLog>('auditLogs', setAuditLogs, 300);
-    } else {
-      setAuditLogs([]);
-    }
-
-    const timer = setTimeout(() => setLoadingData(false), 350);
+    channel.subscribe();
 
     return () => {
-      clearTimeout(timer);
-      unsubs.forEach((u) => u());
+      cancelled = true;
+      unsubLocal();
+      void supabase.removeChannel(channel);
     };
-  }, [profile?.uid, profile?.role, profile?.active]);
+  }, [
+    authMode,
+    profile?.uid,
+    profile?.role,
+    profile?.active,
+    canViewChildren,
+    canViewFinance,
+    canViewUsers,
+    canViewAudit,
+    refreshSpecificTables,
+  ]);
 
-  // Keep read-only member self-service portal lookup docs synchronized for existing members
+  // Keep read-only member self-service portal lookup records synchronized for existing members
   useEffect(() => {
-    if (!profile || !profile.active) return;
+    if (!isSupabaseConfigured || !profile || !profile.active) return;
     const canSync =
       profile.role === 'admin' ||
       hasPermission(profile, 'members', 'create') ||
@@ -182,7 +310,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const assemblyName = settings?.churchName || 'The Church of Pentecost — Zion Assembly';
     const sig = `${assemblyName}|${members.length}|${members
       .filter((m) => !m.archived)
-      .map((m) => `${m.id}:${m.updatedAt?.toMillis?.() ?? 0}`)
+      .map((m) => `${m.id}:${m.updatedAt ?? ''}`)
       .sort()
       .join(',')}`;
     if (lastPortalSyncSigRef.current === sig) return;
@@ -213,6 +341,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         users,
         auditLogs,
         loadingData,
+        refreshData,
       }}
     >
       {children}

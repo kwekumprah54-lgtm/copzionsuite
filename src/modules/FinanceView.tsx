@@ -72,7 +72,7 @@ import {
   updateIncomeReceipt,
   updatePaymentVoucher,
   type VoucherSubmissionMode,
-} from '../services/firestoreService';
+} from '../services/supabaseService';
 import {
   AnimatedProgressBar,
   Banner,
@@ -1891,7 +1891,7 @@ export function FinanceView() {
         ) : (
           <StaggerGrid className="space-y-4">
             {[...journalEntries]
-              .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0))
+              .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
               .map((je) => {
                 const topAccent =
                   je.referenceType === 'Reversal'

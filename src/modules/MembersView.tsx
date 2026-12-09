@@ -41,7 +41,7 @@ import {
   getMemberStatusHistory,
   logAuditEvent,
   updateMember,
-} from '../services/firestoreService';
+} from '../services/supabaseService';
 import {
   Banner,
   EmptyState,
@@ -614,7 +614,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
       }
       setBanner({
         type: 'success',
-        message: `Imported ${validRows.length} validated member records into Firestore. ${importRows.length - validRows.length} invalid or duplicate rows were skipped.`,
+        message: `Imported ${validRows.length} validated member records into the database. ${importRows.length - validRows.length} invalid or duplicate rows were skipped.`,
       });
       setImportRows([]);
       setImportOpen(false);

@@ -29,7 +29,7 @@ import { useData } from '../context/DataContext';
 import { useTheme } from '../context/ThemeContext';
 import { hasPermission } from '../lib/permissions';
 import { calculateAge, formatCurrency, isBirthdayToday } from '../lib/utils';
-import { seedSampleAssemblyData } from '../services/firestoreService';
+import { seedSampleAssemblyData } from '../services/supabaseService';
 import {
   AnimatedValue,
   Banner,
@@ -156,7 +156,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (m: ModuleKey) => vo
 
     const birthdaysToday = activeNonArchived.filter((m) => isBirthdayToday(m.dateOfBirth));
     const recentMembers = [...activeNonArchived]
-      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0))
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
       .slice(0, 5);
 
     const postedIncome = transactions
@@ -229,7 +229,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (m: ModuleKey) => vo
       await seedSampleAssemblyData(profile);
       setBanner({
         type: 'success',
-        message: 'Sample COP Zion Assembly records created in Firestore across Members, Children, Converts, Visitors, Baptism, Finance, and Assets.',
+        message: 'Sample COP Zion Assembly records created across Members, Children, Converts, Visitors, Baptism, Finance, and Assets.',
       });
     } catch (err) {
       setBanner({
@@ -258,7 +258,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (m: ModuleKey) => vo
         accent="navy"
         icon={<LayoutDashboard className="w-5 h-5" />}
         title="Executive Assembly Dashboard"
-        description="Live statistics computed exclusively from authorized Cloud Firestore records."
+        description="Live statistics computed exclusively from authorized Supabase assembly records."
         actions={
           <>
             <div className="flex items-center bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 p-1 rounded-lg text-xs">
@@ -312,11 +312,11 @@ export function DashboardView({ onNavigate }: { onNavigate: (m: ModuleKey) => vo
         <div className="rounded-2xl bg-gradient-to-r from-[#0b1f44] via-[#13326b] to-blue-800 text-white p-6 shadow-md border border-blue-400/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
           <div>
             <h2 className="text-lg font-bold text-white">
-              Your Firestore assembly database is ready
+              Your Supabase assembly database is ready
             </h2>
             <p className="mt-1.5 text-sm text-blue-100/85 max-w-2xl leading-relaxed">
               Begin registering live members directly, or populate starter COP Zion Assembly records
-              into Firestore to evaluate every dashboard metric, chart, and workflow immediately.
+              into your database to evaluate every dashboard metric, chart, and workflow immediately.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -334,7 +334,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (m: ModuleKey) => vo
               className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-[#0b1f44] bg-white hover:bg-blue-50 disabled:opacity-50 rounded-lg shadow-xs transition-colors whitespace-nowrap cursor-pointer"
             >
               <Database className="w-4 h-4 text-blue-700" />
-              {seeding ? 'Populating Firestore...' : 'Load Sample Assembly Data'}
+              {seeding ? 'Populating Database...' : 'Load Sample Assembly Data'}
             </button>
           </div>
         </div>

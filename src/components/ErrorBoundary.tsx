@@ -52,7 +52,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
           </div>
           <p className="text-sm text-slate-600 leading-relaxed mb-4">
             {this.state.isPermissionError
-              ? 'Your current role does not have permission to perform this Firestore operation, or a data validation rule rejected the request.'
+              ? 'Your current role does not have permission to perform this database operation, or a Row Level Security policy rejected the request.'
               : 'Something interrupted the current view. You can safely reload the workspace to continue.'}
           </p>
           {parsedPath && (

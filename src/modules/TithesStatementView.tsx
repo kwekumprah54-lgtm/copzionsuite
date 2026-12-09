@@ -43,7 +43,7 @@ import {
   syncMissingDefaultChartAccounts,
   updatePostedPaymentVoucher,
   type VoucherSubmissionMode,
-} from '../services/firestoreService';
+} from '../services/supabaseService';
 import {
   Banner,
   DatePicker,
@@ -277,7 +277,7 @@ export function TithesStatementView() {
     postMode: 'submit',
   }));
 
-  // Ensure new 5011/5012/5013 tithes expense accounts exist in Firestore Chart of Accounts
+  // Ensure new 5011/5012/5013 tithes expense accounts exist in Supabase Chart of Accounts
   const syncedRef = useRef(false);
   useEffect(() => {
     if (!canManage || !profile || syncedRef.current) return;

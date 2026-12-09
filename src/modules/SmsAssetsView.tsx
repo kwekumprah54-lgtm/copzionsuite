@@ -26,7 +26,7 @@ import {
   addAssetMaintenance,
   createAsset,
   createSmsCampaign,
-} from '../services/firestoreService';
+} from '../services/supabaseService';
 import {
   AnimatedProgressBar,
   Banner,
@@ -202,7 +202,7 @@ export function SmsView() {
       ) : (
         <StaggerGrid className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {[...smsCampaigns]
-            .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0))
+            .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
             .map((c) => (
               <StaggerItem key={c.id} className="surface-card surface-card-hover overflow-hidden flex flex-col justify-between">
                 <div>

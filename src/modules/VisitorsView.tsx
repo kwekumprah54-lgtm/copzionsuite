@@ -19,7 +19,7 @@ import {
   convertVisitorToMember,
   createVisitor,
   getVisitorFollowUps,
-} from '../services/firestoreService';
+} from '../services/supabaseService';
 import {
   Banner,
   DatePicker,

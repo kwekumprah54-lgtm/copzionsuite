@@ -22,7 +22,7 @@ import {
   closeAttendanceSession,
   correctAttendanceRecord,
   createAttendanceSession,
-} from '../services/firestoreService';
+} from '../services/supabaseService';
 import {
   AnimatedProgressBar,
   Banner,
