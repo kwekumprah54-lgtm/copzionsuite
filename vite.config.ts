@@ -2,10 +2,52 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 
-export default defineConfig(() => {
+function cleanEnvValue(value?: string): string {
+  return (value || '').trim().replace(/^['"]|['"]$/g, '').trim();
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+
+  const resolvedSupabaseUrl =
+    cleanEnvValue(env.VITE_SUPABASE_URL) ||
+    cleanEnvValue(process.env.VITE_SUPABASE_URL) ||
+    cleanEnvValue(env.NEXT_PUBLIC_SUPABASE_URL) ||
+    cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL) ||
+    cleanEnvValue(env.SUPABASE_URL) ||
+    cleanEnvValue(process.env.SUPABASE_URL) ||
+    cleanEnvValue(env.REACT_APP_SUPABASE_URL) ||
+    cleanEnvValue(process.env.REACT_APP_SUPABASE_URL);
+
+  const resolvedSupabaseAnonKey =
+    cleanEnvValue(env.VITE_SUPABASE_ANON_KEY) ||
+    cleanEnvValue(process.env.VITE_SUPABASE_ANON_KEY) ||
+    cleanEnvValue(env.VITE_SUPABASE_PUBLISHABLE_KEY) ||
+    cleanEnvValue(process.env.VITE_SUPABASE_PUBLISHABLE_KEY) ||
+    cleanEnvValue(env.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY) ||
+    cleanEnvValue(process.env.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY) ||
+    cleanEnvValue(env.NEXT_PUBLIC_SUPABASE_ANON_KEY) ||
+    cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) ||
+    cleanEnvValue(env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY) ||
+    cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY) ||
+    cleanEnvValue(env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) ||
+    cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) ||
+    cleanEnvValue(env.SUPABASE_ANON_KEY) ||
+    cleanEnvValue(process.env.SUPABASE_ANON_KEY) ||
+    cleanEnvValue(env.SUPABASE_PUBLISHABLE_KEY) ||
+    cleanEnvValue(process.env.SUPABASE_PUBLISHABLE_KEY) ||
+    cleanEnvValue(env.SUPABASE_PUBLISHABLE_DEFAULT_KEY) ||
+    cleanEnvValue(process.env.SUPABASE_PUBLISHABLE_DEFAULT_KEY) ||
+    cleanEnvValue(env.REACT_APP_SUPABASE_ANON_KEY) ||
+    cleanEnvValue(process.env.REACT_APP_SUPABASE_ANON_KEY);
+
   return {
+    define: {
+      __APP_SUPABASE_URL__: JSON.stringify(resolvedSupabaseUrl),
+      __APP_SUPABASE_ANON_KEY__: JSON.stringify(resolvedSupabaseAnonKey),
+    },
     plugins: [
       react(),
       tailwindcss(),

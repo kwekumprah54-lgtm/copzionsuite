@@ -222,8 +222,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [memberAssemblyName, setMemberAssemblyName] = useState('');
   const [submittingMember, setSubmittingMember] = useState(false);
 
+  const hasServerAdminBackend = !isSupabaseConfigured && adminAuthStatus !== null;
   const isFirstRunAdminSetup = !isSupabaseConfigured && adminAuthStatus?.mode === 'unclaimed';
-  const isServerAdminLogin = !isSupabaseConfigured && !isFirstRunAdminSetup;
+  const isServerAdminLogin = !isSupabaseConfigured && !isFirstRunAdminSetup && hasServerAdminBackend;
 
   // Pre-fill the designated System Administrator email when using server Admin credentials
   useEffect(() => {
@@ -874,18 +875,28 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
                     {!isSupabaseConfigured && (
                       <div className="mt-5 pt-4 border-t border-slate-200/80 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed space-y-2">
-                        <p>
-                          {adminAuthStatus?.mode === 'env'
-                            ? 'Administrator credentials are verified on the server using your configured ADMIN_PASSWORD secret.'
-                            : 'Passwords are hashed and verified on the server. Set ADMIN_PASSWORD in Settings -> Secrets before sharing.'}
-                        </p>
+                        {hasServerAdminBackend ? (
+                          <p>
+                            {adminAuthStatus?.mode === 'env'
+                              ? 'Administrator credentials are verified on the server using your configured ADMIN_PASSWORD secret.'
+                              : 'Passwords are hashed and verified on the server. Set ADMIN_PASSWORD in Settings -> Secrets before sharing.'}
+                          </p>
+                        ) : (
+                          <p className="font-medium text-amber-700 dark:text-amber-300">
+                            Supabase connection required: add environment variables in Vercel and trigger a new Redeploy so Vite bundles them.
+                          </p>
+                        )}
                         <div className="flex items-start gap-1.5">
                           <Database className="w-3.5 h-3.5 shrink-0 mt-0.5 text-blue-600 dark:text-sky-400" />
                           <span>
-                            Connect Supabase by adding{' '}
+                            Add{' '}
                             <code className="font-mono font-semibold">VITE_SUPABASE_URL</code> and{' '}
                             <code className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</code>{' '}
-                            in Settings &rarr; Secrets and executing{' '}
+                            (or Vercel&apos;s{' '}
+                            <code className="font-mono font-semibold">NEXT_PUBLIC_SUPABASE_*</code> /{' '}
+                            <code className="font-mono font-semibold">SUPABASE_*</code> variables) in{' '}
+                            <strong>Vercel &rarr; Settings &rarr; Environment Variables</strong> (then{' '}
+                            <strong>Redeploy</strong>) or <strong>Settings &rarr; Secrets</strong>, and run{' '}
                             <code className="font-mono font-semibold">supabase/schema.sql</code>.
                           </span>
                         </div>

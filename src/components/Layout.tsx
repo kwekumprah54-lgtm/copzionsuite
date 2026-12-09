@@ -441,7 +441,7 @@ export function Layout({
         {profile && (
           <div id="printable-profile-sheet" className="print-sheet space-y-5">
             {/* Official Print Header */}
-            <div className="hidden print:flex items-center justify-between gap-4 pb-3 border-b-2 border-slate-800">
+            <div className="profile-print-header hidden print:flex items-center justify-between gap-4 pb-3 border-b-2 border-slate-800">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-lg bg-[#0e2a5c] p-1.5 flex items-center justify-center shrink-0">
                   <img
@@ -454,28 +454,28 @@ export function Layout({
                   <div className="text-sm font-bold text-slate-950">
                     {settings?.churchName || 'The Church of Pentecost — Zion Assembly'}
                   </div>
-                  <div className="text-xs text-slate-600">
+                  <div className="text-[11px] text-slate-600">
                     User Account &amp; Personal Profile Details
                   </div>
                 </div>
               </div>
-              <div className="text-right text-xs text-slate-600">
+              <div className="text-right text-[11px] text-slate-600">
                 <div>Printed: {todayIsoDate()}</div>
                 <div className="font-semibold text-slate-900">{ROLE_LABELS[profile.role]}</div>
               </div>
             </div>
 
             {/* Banner */}
-            <div className="rounded-xl bg-gradient-to-r from-[#091830] via-[#0e2650] to-[#133369] px-5 py-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="profile-print-hero rounded-xl bg-gradient-to-r from-[#091830] via-[#0e2650] to-[#133369] px-5 py-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3.5 min-w-0">
                 {linkedMember?.photoUrl ? (
                   <img
                     src={linkedMember.photoUrl}
                     alt={profile.displayName}
-                    className="w-14 h-14 rounded-xl object-cover ring-2 ring-white/25 shrink-0"
+                    className="profile-print-avatar w-14 h-14 rounded-xl object-cover ring-2 ring-white/25 shrink-0"
                   />
                 ) : (
-                  <div className="w-14 h-14 rounded-xl bg-white/15 ring-2 ring-white/25 flex items-center justify-center text-lg font-bold shrink-0">
+                  <div className="profile-print-avatar w-14 h-14 rounded-xl bg-white/15 ring-2 ring-white/25 flex items-center justify-center text-lg font-bold shrink-0">
                     {initials}
                   </div>
                 )}
@@ -500,33 +500,33 @@ export function Layout({
 
             {/* Account Credentials & Assignment */}
             <section className="surface-card overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
+              <div className="profile-print-section-head px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
                 <User className="w-4 h-4 text-blue-700 dark:text-sky-400 shrink-0" />
                 <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
                   Account &amp; Governance Role
                 </h4>
               </div>
-              <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                <div className="py-2.5 flex justify-between gap-3">
+              <div className="profile-print-body px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                <div className="profile-print-row py-2.5 flex justify-between gap-3">
                   <span className="text-slate-500 dark:text-slate-400">Display Name</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">
                     {profile.displayName}
                   </span>
                 </div>
-                <div className="py-2.5 flex justify-between gap-3">
+                <div className="profile-print-row py-2.5 flex justify-between gap-3">
                   <span className="text-slate-500 dark:text-slate-400">Email Address</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">
                     {profile.email}
                   </span>
                 </div>
-                <div className="py-2.5 flex justify-between gap-3">
+                <div className="profile-print-row py-2.5 flex justify-between gap-3">
                   <span className="text-slate-500 dark:text-slate-400">Assigned Role</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">
                     {ROLE_LABELS[profile.role]}
                   </span>
                 </div>
                 {profile.username && (
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Username</span>
                     <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                       {profile.username}
@@ -534,7 +534,7 @@ export function Layout({
                   </div>
                 )}
                 {(profile.officerTitle || profile.position) && (
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Office / Position</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                       {profile.officerTitle || profile.position}
@@ -542,7 +542,7 @@ export function Layout({
                   </div>
                 )}
                 {profile.phone && (
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Phone</span>
                     <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                       {profile.phone}
@@ -550,7 +550,7 @@ export function Layout({
                   </div>
                 )}
                 {(profile.gender || profile.dateOfBirth) && (
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Gender &amp; DOB</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                       {[
@@ -569,7 +569,7 @@ export function Layout({
                   </div>
                 )}
                 {(profile.ministry || profile.shepherdingGroup) && (
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Ministry &amp; Group</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                       {[profile.ministry, profile.shepherdingGroup].filter(Boolean).join(' · ')}
@@ -577,21 +577,21 @@ export function Layout({
                   </div>
                 )}
                 {profile.residentialAddress && (
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Residential Address</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                       {profile.residentialAddress}
                     </span>
                   </div>
                 )}
-                <div className="py-2.5 flex justify-between gap-3">
+                <div className="profile-print-row py-2.5 flex justify-between gap-3">
                   <span className="text-slate-500 dark:text-slate-400">Assembly / District</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                     {settings?.churchName || 'The Church of Pentecost — Zion Assembly'}
                     {settings?.district ? ` (${settings.district})` : ''}
                   </span>
                 </div>
-                <div className="py-2.5 flex justify-between gap-3">
+                <div className="profile-print-row py-2.5 flex justify-between gap-3">
                   <span className="text-slate-500 dark:text-slate-400">Account Status</span>
                   <span
                     className={`font-semibold ${
@@ -609,7 +609,7 @@ export function Layout({
             {/* Linked Directory Profile (when matched) */}
             {linkedMember && (
               <section className="surface-card overflow-hidden">
-                <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div className="profile-print-section-head px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
                   <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
                     Linked Assembly Member Details
                   </h4>
@@ -617,14 +617,14 @@ export function Layout({
                     ID {formatShortMemberId(linkedMember.membershipNumber)}
                   </span>
                 </div>
-                <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                  <div className="py-2.5 flex justify-between gap-3">
+                <div className="profile-print-body px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Full Name</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100">
                       {linkedMember.fullName}
                     </span>
                   </div>
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Gender &amp; DOB</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                       {linkedMember.gender}
@@ -637,19 +637,19 @@ export function Layout({
                         : ''}
                     </span>
                   </div>
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Primary Phone</span>
                     <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                       {linkedMember.primaryPhone}
                     </span>
                   </div>
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Officer Class &amp; Group</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                       {linkedMember.officerClass} · {linkedMember.shepherdingGroup || 'Unassigned'}
                     </span>
                   </div>
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Address / Suburb</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                       {[linkedMember.residentialAddress, linkedMember.suburb, linkedMember.gpsAddress]
@@ -657,7 +657,7 @@ export function Layout({
                         .join(' · ') || '—'}
                     </span>
                   </div>
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="profile-print-row py-2.5 flex justify-between gap-3">
                     <span className="text-slate-500 dark:text-slate-400">Baptism Standing</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                       Water: {linkedMember.waterBaptised ? 'Baptised' : 'Not Recorded'} · Spirit:{' '}

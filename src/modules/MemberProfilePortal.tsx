@@ -61,7 +61,7 @@ interface FieldRowProps {
 
 function FieldRow({ label, value, mono = false }: FieldRowProps) {
   return (
-    <div className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+    <div className="profile-print-row py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
       <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</span>
       <span
         className={`text-sm font-semibold text-slate-900 dark:text-slate-100 sm:text-right break-words ${
@@ -166,9 +166,9 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
         className="print-sheet flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-7 space-y-6"
       >
         {/* Official Print-Only Document Header */}
-        <div className="hidden print:flex items-center justify-between gap-4 pb-4 border-b-2 border-slate-800">
+        <div className="profile-print-header hidden print:flex items-center justify-between gap-4 pb-4 border-b-2 border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-[#0e2a5c] p-1.5 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#0e2a5c] p-1.5 flex items-center justify-center shrink-0">
               <img
                 src={SYSTEM_LOGO_URL}
                 alt="The Church of Pentecost logo"
@@ -176,15 +176,15 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
               />
             </div>
             <div>
-              <div className="text-base font-bold text-slate-950">
+              <div className="text-sm font-bold text-slate-950">
                 {member.assemblyName || 'The Church of Pentecost — Zion Assembly'}
               </div>
-              <div className="text-xs text-slate-600">
+              <div className="text-[11px] text-slate-600">
                 Official Member Personal Profile Record · ID {shortId}
               </div>
             </div>
           </div>
-          <div className="text-right text-xs text-slate-600">
+          <div className="text-right text-[11px] text-slate-600">
             <div>Printed: {todayIsoDate()}</div>
             <div className="font-semibold text-slate-900">{member.membershipStatus}</div>
           </div>
@@ -198,9 +198,9 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
           className="surface-card overflow-hidden"
         >
           {/* Sculpted Navy Architectural Header */}
-          <div className="bg-gradient-to-r from-[#091830] via-[#0e2650] to-[#133369] px-6 py-6 sm:px-8 sm:py-7 text-white relative overflow-hidden">
+          <div className="profile-print-hero bg-gradient-to-r from-[#091830] via-[#0e2650] to-[#133369] px-6 py-6 sm:px-8 sm:py-7 text-white relative overflow-hidden">
             <div
-              className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full bg-sky-400/15 blur-3xl"
+              className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full bg-sky-400/15 blur-3xl no-print"
               aria-hidden="true"
             />
             <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
@@ -210,7 +210,7 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
                   onClick={() => setPhotoOpen(true)}
                   aria-label={`View wide photo for ${member.fullName}`}
                   title="Click to view wide photo"
-                  className="group relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white/12 ring-2 ring-white/25 hover:ring-sky-300/75 overflow-hidden flex items-center justify-center shrink-0 shadow-lg transition-all cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-sky-300"
+                  className="profile-print-avatar group relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white/12 ring-2 ring-white/25 hover:ring-sky-300/75 overflow-hidden flex items-center justify-center shrink-0 shadow-lg transition-all cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-sky-300"
                 >
                   {member.photoUrl ? (
                     <img
@@ -302,7 +302,7 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
           </div>
 
           {/* 4-Column Hairline Key Identity Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800 bg-white dark:bg-[#0f172a]">
+          <div className="profile-print-cols-4 grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800 bg-white dark:bg-[#0f172a]">
             <div className="px-5 py-4">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Member ID
@@ -338,7 +338,7 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
           </div>
 
           {/* Read-Only Governance Notice Strip */}
-          <div className="px-6 py-3 sm:px-8 bg-slate-50/90 dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+          <div className="no-print px-6 py-3 sm:px-8 bg-slate-50/90 dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
             <div className="flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
               <span>
@@ -395,26 +395,26 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
             animate={{ opacity: 1, y: 0 }}
             exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
             transition={{ duration: 0.18, ease: EASE_OUT }}
-            className="grid grid-cols-1 lg:grid-cols-2 gap-6"
+            className="profile-print-grid grid grid-cols-1 lg:grid-cols-2 gap-6"
           >
             {showIdentity && (
               <>
                 {/* Personal Information */}
                 <section className="surface-card overflow-hidden">
-                  <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-sky-400 flex items-center justify-center shrink-0">
+                  <div className="profile-print-section-head px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
+                    <div className="profile-print-icon w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-sky-400 flex items-center justify-center shrink-0">
                       <User className="w-4 h-4" />
                     </div>
                     <div>
                       <h2 className="text-base font-bold text-slate-950 dark:text-slate-50">
                         Personal Information
                       </h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 print:hidden">
                         Identity and demographic record
                       </p>
                     </div>
                   </div>
-                  <div className="px-6 py-2 divide-y divide-slate-100 dark:divide-slate-800/80">
+                  <div className="profile-print-body px-6 py-2 divide-y divide-slate-100 dark:divide-slate-800/80">
                     <FieldRow label="Title" value={member.title} />
                     <FieldRow label="Full Name" value={member.fullName} />
                     <FieldRow label="Gender" value={member.gender} />
@@ -439,20 +439,20 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
 
                 {/* Contact & Residence */}
                 <section className="surface-card overflow-hidden">
-                  <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <div className="profile-print-section-head px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
+                    <div className="profile-print-icon w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
                       <MapPin className="w-4 h-4" />
                     </div>
                     <div>
                       <h2 className="text-base font-bold text-slate-950 dark:text-slate-50">
                         Contact &amp; Residence
                       </h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 print:hidden">
                         Registered communication and address details
                       </p>
                     </div>
                   </div>
-                  <div className="px-6 py-2 divide-y divide-slate-100 dark:divide-slate-800/80">
+                  <div className="profile-print-body px-6 py-2 divide-y divide-slate-100 dark:divide-slate-800/80">
                     <FieldRow label="Primary Phone" value={member.primaryPhone} mono />
                     <FieldRow label="Alternative Phone" value={member.alternativePhone} mono />
                     <FieldRow label="Email Address" value={member.email} />
@@ -472,43 +472,43 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
                   activeTab === 'church' ? 'lg:col-span-2' : ''
                 }`}
               >
-                <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                <div className="profile-print-section-head px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
+                  <div className="profile-print-icon w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 flex items-center justify-center shrink-0">
                     <Droplets className="w-4 h-4" />
                   </div>
                   <div>
                     <h2 className="text-base font-bold text-slate-950 dark:text-slate-50">
                       Church Standing &amp; Baptism
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 print:hidden">
                       Assembly fellowship and spiritual milestones
                     </p>
                   </div>
                 </div>
 
                 {/* Hairline-divided Baptism Milestone Strip (Zero Nested Cards) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40">
+                <div className="profile-print-baptism-strip grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40">
                   <div className="px-6 py-3.5 flex items-center justify-between gap-3">
                     <div>
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         Water Baptism
                       </div>
-                      <div className="mt-1 flex items-center gap-1.5 text-sm font-bold text-slate-950 dark:text-slate-100">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-950 dark:text-slate-100">
                         {member.waterBaptised ? (
                           <>
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                             <span>Baptised</span>
                           </>
                         ) : (
                           <>
-                            <XCircle className="w-4 h-4 text-slate-400 shrink-0" />
+                            <XCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                             <span>Not Recorded</span>
                           </>
                         )}
                       </div>
                     </div>
                     {member.waterBaptised && member.waterBaptismDate && (
-                      <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                      <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                         {member.waterBaptismDate}
                       </span>
                     )}
@@ -516,32 +516,32 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
 
                   <div className="px-6 py-3.5 flex items-center justify-between gap-3">
                     <div>
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         Holy Spirit Baptism
                       </div>
-                      <div className="mt-1 flex items-center gap-1.5 text-sm font-bold text-slate-950 dark:text-slate-100">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-950 dark:text-slate-100">
                         {member.holySpiritBaptised ? (
                           <>
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                             <span>Baptised</span>
                           </>
                         ) : (
                           <>
-                            <XCircle className="w-4 h-4 text-slate-400 shrink-0" />
+                            <XCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                             <span>Not Recorded</span>
                           </>
                         )}
                       </div>
                     </div>
                     {member.holySpiritBaptised && member.holySpiritBaptismDate && (
-                      <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                      <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                         {member.holySpiritBaptismDate}
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div className="px-6 py-2 divide-y divide-slate-100 dark:divide-slate-800/80">
+                <div className="profile-print-body px-6 py-2 divide-y divide-slate-100 dark:divide-slate-800/80">
                   <FieldRow label="Assembly" value={member.assemblyName} />
                   <FieldRow label="Member ID" value={shortId} mono />
                   <FieldRow label="Officer Class" value={member.officerClass} />
@@ -571,27 +571,27 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
 
             {showCare && (
               <div
-                className={`space-y-6 ${
+                className={`profile-print-care-stack space-y-6 ${
                   activeTab === 'care'
                     ? 'lg:col-span-2 grid grid-cols-1 lg:grid-cols-2 gap-6 space-y-0'
                     : ''
                 }`}
               >
                 <section className="surface-card overflow-hidden">
-                  <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <div className="profile-print-section-head px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
+                    <div className="profile-print-icon w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
                       <Phone className="w-4 h-4" />
                     </div>
                     <div>
                       <h2 className="text-base font-bold text-slate-950 dark:text-slate-50">
                         Emergency Contact
                       </h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 print:hidden">
                         Next of kin on file for pastoral care
                       </p>
                     </div>
                   </div>
-                  <div className="px-6 py-2 divide-y divide-slate-100 dark:divide-slate-800/80">
+                  <div className="profile-print-body px-6 py-2 divide-y divide-slate-100 dark:divide-slate-800/80">
                     <FieldRow label="Contact Name" value={member.emergencyContactName} />
                     <FieldRow label="Relationship" value={member.emergencyContactRelationship} />
                     <FieldRow label="Contact Phone" value={member.emergencyContactPhone} mono />
@@ -599,8 +599,8 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
                 </section>
 
                 <section className="surface-card overflow-hidden">
-                  <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-400 flex items-center justify-center shrink-0">
+                  <div className="profile-print-section-head px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
+                    <div className="profile-print-icon w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-400 flex items-center justify-center shrink-0">
                       {member.isSchooling ? (
                         <GraduationCap className="w-4 h-4" />
                       ) : (
@@ -611,14 +611,14 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
                       <h2 className="text-base font-bold text-slate-950 dark:text-slate-50">
                         {member.isSchooling ? 'Education & Schooling' : 'Pastoral Care Summary'}
                       </h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 print:hidden">
                         {member.isSchooling
                           ? 'Current institution and academic programme'
                           : 'Fellowship and care quick reference'}
                       </p>
                     </div>
                   </div>
-                  <div className="px-6 py-2 divide-y divide-slate-100 dark:divide-slate-800/80">
+                  <div className="profile-print-body px-6 py-2 divide-y divide-slate-100 dark:divide-slate-800/80">
                     {member.isSchooling ? (
                       <>
                         <FieldRow label="Institution / School" value={member.schoolName} />
@@ -650,49 +650,49 @@ export function MemberProfilePortal({ member, onSignOut }: MemberProfilePortalPr
 
                 {member.isSchooling && (
                   <section className="surface-card overflow-hidden lg:col-span-2">
-                    <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <div className="profile-print-section-head px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-3">
+                      <div className="profile-print-icon w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
                         <ShieldCheck className="w-4 h-4" />
                       </div>
                       <div>
                         <h2 className="text-base font-bold text-slate-950 dark:text-slate-50">
                           Pastoral Quick Reference
                         </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 print:hidden">
                           Key fellowship details at a glance
                         </p>
                       </div>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800/80">
+                    <div className="profile-print-cols-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800/80">
                       <div className="px-6 py-3.5">
-                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
                           Date of Birth
                         </div>
-                        <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                        <div className="mt-0.5 font-mono text-xs sm:text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                           {member.dateOfBirth || '—'}
                         </div>
                       </div>
                       <div className="px-6 py-3.5">
-                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
                           Occupation
                         </div>
-                        <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        <div className="mt-0.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {member.occupation || '—'}
                         </div>
                       </div>
                       <div className="px-6 py-3.5">
-                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
                           Email Address
                         </div>
-                        <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        <div className="mt-0.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {member.email || '—'}
                         </div>
                       </div>
                       <div className="px-6 py-3.5">
-                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
                           Suburb / Hometown
                         </div>
-                        <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        <div className="mt-0.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {member.suburb || member.hometown || '—'}
                         </div>
                       </div>

@@ -25,11 +25,15 @@ export function clearAdminBearerToken(): void {
   inMemoryBearerToken = null;
 }
 
-async function parseJsonSafe<T>(res: Response): Promise<T & { error?: string }> {
+async function parseJsonSafe<T>(res: Response): Promise<(T & { error?: string }) | null> {
+  const ct = res.headers.get('content-type') || '';
+  if (!ct.toLowerCase().includes('application/json')) {
+    return null;
+  }
   try {
     return (await res.json()) as T & { error?: string };
   } catch {
-    return {} as T & { error?: string };
+    return null;
   }
 }
 
@@ -41,7 +45,7 @@ export async function fetchAdminAuthStatus(): Promise<AdminAuthStatus | null> {
     });
     if (!res.ok) return null;
     const data = await parseJsonSafe<AdminAuthStatus>(res);
-    if (!data.mode || !data.adminEmail) return null;
+    if (!data || !data.mode || !data.adminEmail) return null;
     return {
       mode: data.mode,
       adminEmail: data.adminEmail,
@@ -64,6 +68,11 @@ export async function setupAdminCredentials(
     body: JSON.stringify({ displayName, email, password }),
   });
   const data = await parseJsonSafe<AdminAuthResult>(res);
+  if (!data) {
+    throw new Error(
+      'Supabase is not configured for this deployment yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel Project Settings -> Environment Variables, redeploy, and run supabase/schema.sql.'
+    );
+  }
   if (!res.ok || !data.token || !data.profile) {
     throw new Error(data.error || 'Unable to set up administrator credentials.');
   }
@@ -82,6 +91,11 @@ export async function loginWithAdminCredentials(
     body: JSON.stringify({ email, password }),
   });
   const data = await parseJsonSafe<AdminAuthResult>(res);
+  if (!data) {
+    throw new Error(
+      'Supabase is not configured for this deployment yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel Project Settings -> Environment Variables, redeploy, and run supabase/schema.sql.'
+    );
+  }
   if (!res.ok || !data.token || !data.profile) {
     throw new Error(data.error || 'Invalid administrator email or password.');
   }
@@ -107,7 +121,7 @@ export async function changeServerAdminPassword(
   });
   const data = await parseJsonSafe<{ outcome?: 'updated' }>(res);
   if (!res.ok) {
-    throw new Error(data.error || 'Unable to update administrator password.');
+    throw new Error(data?.error || 'Unable to update administrator password.');
   }
   return 'updated';
 }

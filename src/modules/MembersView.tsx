@@ -1783,7 +1783,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
           return (
             <div id="printable-profile-sheet" className="print-sheet space-y-5">
               {/* Print-only Official Document Header */}
-              <div className="hidden print:flex items-center justify-between gap-4 pb-3 border-b-2 border-slate-800">
+              <div className="profile-print-header hidden print:flex items-center justify-between gap-4 pb-3 border-b-2 border-slate-800">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-[#0e2a5c] p-1.5 flex items-center justify-center shrink-0">
                     <img
@@ -1796,12 +1796,12 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                     <div className="text-sm font-bold text-slate-950">
                       {settings?.churchName || 'The Church of Pentecost — Zion Assembly'}
                     </div>
-                    <div className="text-xs text-slate-600">
+                    <div className="text-[11px] text-slate-600">
                       Member Profile Dossier · ID {shortId}
                     </div>
                   </div>
                 </div>
-                <div className="text-right text-xs text-slate-600">
+                <div className="text-right text-[11px] text-slate-600">
                   <div>Printed: {todayIsoDate()}</div>
                   <div className="font-semibold text-slate-900">{viewingMember.membershipStatus}</div>
                 </div>
@@ -1809,9 +1809,9 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
 
               {/* Executive Navy Profile Banner + 4-Column Hairline Identity Strip */}
               <div className="surface-card overflow-hidden">
-                <div className="bg-gradient-to-r from-[#091830] via-[#0e2650] to-[#133369] px-5 py-5 sm:px-6 text-white relative overflow-hidden">
+                <div className="profile-print-hero bg-gradient-to-r from-[#091830] via-[#0e2650] to-[#133369] px-5 py-5 sm:px-6 text-white relative overflow-hidden">
                   <div
-                    className="pointer-events-none absolute -top-20 -right-20 w-64 h-64 rounded-full bg-sky-400/15 blur-3xl"
+                    className="pointer-events-none absolute -top-20 -right-20 w-64 h-64 rounded-full bg-sky-400/15 blur-3xl no-print"
                     aria-hidden="true"
                   />
                   <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1821,7 +1821,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                         onClick={() => setPhotoPreviewMember(viewingMember)}
                         aria-label={`View wide photo for ${viewingMember.fullName}`}
                         title="Click to view wide photo"
-                        className="group relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden ring-2 ring-white/25 hover:ring-sky-300/75 shrink-0 shadow-md transition-all cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-sky-300"
+                        className="profile-print-avatar group relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden ring-2 ring-white/25 hover:ring-sky-300/75 shrink-0 shadow-md transition-all cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-sky-300"
                       >
                         {viewingMember.photoUrl ? (
                           <img
@@ -1910,7 +1910,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                 </div>
 
                 {/* 4-Column Hairline Key Summary Strip */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800 bg-white dark:bg-[#0f172a]">
+                <div className="profile-print-cols-4 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800 bg-white dark:bg-[#0f172a]">
                   <div className="px-4 py-3">
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                       Member ID
@@ -2005,37 +2005,37 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
                     transition={{ duration: 0.16 }}
-                    className="grid grid-cols-1 md:grid-cols-2 gap-4"
+                    className="profile-print-grid grid grid-cols-1 md:grid-cols-2 gap-4"
                   >
                     {/* Identity & Demographics */}
                     <section className="surface-card overflow-hidden">
-                      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
+                      <div className="profile-print-section-head px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
                         <User className="w-4 h-4 text-blue-700 dark:text-sky-400 shrink-0" />
                         <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
                           Identity &amp; Demographics
                         </h4>
                       </div>
-                      <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                        <div className="py-2.5 flex justify-between gap-3">
+                      <div className="profile-print-body px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Gender &amp; Age</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100 text-right tabular-nums">
                             {viewingMember.gender}
                             {age !== null ? ` · ${age} yrs` : ''}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Date of Birth</span>
                           <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                             {viewingMember.dateOfBirth || '—'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Marital Status</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100">
                             {viewingMember.maritalStatus || '—'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Occupation &amp; Edu</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                             {[viewingMember.occupation, viewingMember.educationLevel]
@@ -2043,7 +2043,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                               .join(' · ') || '—'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Hometown</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                             {viewingMember.hometown || '—'}
@@ -2054,38 +2054,38 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
 
                     {/* Contact & Residence */}
                     <section className="surface-card overflow-hidden">
-                      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
+                      <div className="profile-print-section-head px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
                         <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                         <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
                           Contact &amp; Residence
                         </h4>
                       </div>
-                      <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                        <div className="py-2.5 flex justify-between gap-3">
+                      <div className="profile-print-body px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Primary Phone</span>
                           <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                             {viewingMember.primaryPhone || '—'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Alt. Phone</span>
                           <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                             {viewingMember.alternativePhone || '—'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Email</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100 text-right break-all">
                             {viewingMember.email || '—'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">GhanaPost GPS</span>
                           <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                             {viewingMember.gpsAddress || '—'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Address / Suburb</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                             {[
@@ -2102,14 +2102,14 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
 
                     {/* Church Standing & Baptism */}
                     <section className="surface-card overflow-hidden">
-                      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
+                      <div className="profile-print-section-head px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
                         <Droplets className="w-4 h-4 text-indigo-700 dark:text-indigo-400 shrink-0" />
                         <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
                           Church &amp; Spiritual Milestones
                         </h4>
                       </div>
-                      <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                        <div className="py-2.5 flex justify-between gap-3">
+                      <div className="profile-print-body px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Water Baptism</span>
                           <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
                             {viewingMember.waterBaptised ? (
@@ -2127,7 +2127,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                             )}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Holy Spirit Baptism</span>
                           <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
                             {viewingMember.holySpiritBaptised ? (
@@ -2148,19 +2148,19 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                             )}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Shepherding Group</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100">
                             {viewingMember.shepherdingGroup || 'Unassigned'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Ministry</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100">
                             {viewingMember.ministry || 'General Assembly'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Membership Class</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100">
                             {viewingMember.membershipClassCompleted ? 'Completed' : 'Pending'}
@@ -2171,7 +2171,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
 
                     {/* Care, Schooling & Emergency */}
                     <section className="surface-card overflow-hidden">
-                      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
+                      <div className="profile-print-section-head px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
                         {viewingMember.isSchooling ? (
                           <GraduationCap className="w-4 h-4 text-sky-700 dark:text-sky-400 shrink-0" />
                         ) : (
@@ -2181,8 +2181,8 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                           Emergency Care &amp; Context
                         </h4>
                       </div>
-                      <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                        <div className="py-2.5 flex justify-between gap-3">
+                      <div className="profile-print-body px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Emergency Contact</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                             {viewingMember.emergencyContactName
@@ -2190,13 +2190,13 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                               : 'Not recorded'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Emergency Phone</span>
                           <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                             {viewingMember.emergencyContactPhone || '—'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Schooling Status</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                             {viewingMember.isSchooling
@@ -2206,7 +2206,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                               : 'Not schooling'}
                           </span>
                         </div>
-                        <div className="py-2.5 flex justify-between gap-3">
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Discipline / Travel</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
                             {viewingMember.isSuspended
@@ -2217,11 +2217,11 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                           </span>
                         </div>
                         {viewingMember.notes && (
-                          <div className="py-2.5">
-                            <span className="text-slate-500 dark:text-slate-400 block mb-1">
+                          <div className="py-2 print:py-1">
+                            <span className="text-slate-500 dark:text-slate-400 block mb-0.5">
                               Officer Notes
                             </span>
-                            <p className="text-slate-800 dark:text-slate-200 leading-relaxed">
+                            <p className="text-slate-800 dark:text-slate-200 leading-snug">
                               {viewingMember.notes}
                             </p>
                           </div>

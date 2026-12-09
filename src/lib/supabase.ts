@@ -1,7 +1,19 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const rawUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || '';
-const rawAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || '';
+declare const __APP_SUPABASE_URL__: string | undefined;
+declare const __APP_SUPABASE_ANON_KEY__: string | undefined;
+
+function cleanPublicEnv(val?: string): string {
+  return (val || '').trim().replace(/^['"]|['"]$/g, '').trim();
+}
+
+const rawUrl =
+  cleanPublicEnv(import.meta.env.VITE_SUPABASE_URL as string | undefined) ||
+  cleanPublicEnv(typeof __APP_SUPABASE_URL__ !== 'undefined' ? __APP_SUPABASE_URL__ : '');
+
+const rawAnonKey =
+  cleanPublicEnv(import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
+  cleanPublicEnv(typeof __APP_SUPABASE_ANON_KEY__ !== 'undefined' ? __APP_SUPABASE_ANON_KEY__ : '');
 
 function isValidHttpUrl(val: string): boolean {
   try {
@@ -61,7 +73,7 @@ export enum OperationType {
 export function assertSupabaseConfigured(): void {
   if (!isSupabaseConfigured) {
     throw new Error(
-      'Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment secrets and run supabase/schema.sql in your Supabase SQL Editor.'
+      'Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your host Environment Variables (e.g. Vercel Project Settings -> Environment Variables, then Redeploy, or AI Studio Settings -> Secrets) and run supabase/schema.sql in your Supabase SQL Editor.'
     );
   }
 }
