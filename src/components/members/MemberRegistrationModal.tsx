@@ -139,7 +139,7 @@ function FieldTitle({
   tone?: IconTone;
 }) {
   return (
-    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
+    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
       <Icon className={`w-3.5 h-3.5 shrink-0 ${ICON_TONE_CLASSES[tone]}`} />
       <span>{label}</span>
       {required && <span className="text-rose-600 dark:text-rose-400 font-bold">*</span>}
@@ -160,10 +160,10 @@ function ProfileRow({
 }) {
   const isEmpty = !value || value === '—';
   return (
-    <div className="flex items-start gap-2.5 py-1.5">
+    <div className="flex items-start gap-2 py-1">
       <Icon className="w-3.5 h-3.5 text-sky-300/80 shrink-0 mt-0.5" />
       <div className="min-w-0 flex-1">
-        <div className="text-[11px] text-blue-200/75 leading-tight">{label}</div>
+        <div className="text-[10.5px] text-blue-200/75 leading-tight">{label}</div>
         <div
           className={`text-xs mt-0.5 break-words ${mono ? 'font-mono tabular-nums' : ''} ${
             isEmpty ? 'text-blue-200/40 italic' : 'text-white font-medium'
@@ -301,20 +301,20 @@ export function MemberRegistrationModal({
           ? `Edit Adult Member — ${formatShortMemberId(editingMember.membershipNumber)}`
           : 'Register New Adult Member'
       }
-      subtitle="Live member profile preview on the left paired with guided registration forms on the right."
-      maxWidth="max-w-6xl"
+      subtitle="Live profile preview paired with guided registration steps."
+      maxWidth="max-w-4xl"
       noPadding
     >
       <form
         onSubmit={onSubmit}
-        className="grid grid-cols-1 lg:grid-cols-12 min-h-[580px] lg:max-h-[calc(92vh-88px)]"
+        className="grid grid-cols-1 lg:grid-cols-12 lg:h-[min(520px,calc(86vh-80px))]"
       >
-        {/* LEFT PANEL: DETAILED LIVE MEMBER PROFILE */}
-        <aside className="lg:col-span-4 bg-gradient-to-b from-[#0b1f44] via-[#112d60] to-[#0a1c3d] dark:from-[#081329] dark:via-[#0d2044] dark:to-[#071124] text-white p-5 sm:p-6 flex flex-col gap-5 lg:overflow-y-auto border-b lg:border-b-0 lg:border-r border-blue-900/60 dark:border-slate-800">
+        {/* LEFT PANEL: COMPACT LIVE MEMBER PROFILE */}
+        <aside className="lg:col-span-4 bg-gradient-to-b from-[#0b1f44] via-[#112d60] to-[#0a1c3d] dark:from-[#081329] dark:via-[#0d2044] dark:to-[#071124] text-white p-4 flex flex-col gap-3.5 lg:overflow-y-auto border-b lg:border-b-0 lg:border-r border-blue-900/60 dark:border-slate-800">
           {/* Portrait & Identity Hero */}
-          <div className="flex flex-col items-center text-center pt-1">
+          <div className="flex flex-col items-center text-center pt-0.5">
             <div className="relative group">
-              <div className="w-24 h-24 rounded-2xl overflow-hidden border-2 border-sky-300/40 bg-white/10 backdrop-blur-md flex items-center justify-center shadow-lg">
+              <div className="w-[74px] h-[74px] rounded-xl overflow-hidden border-2 border-sky-300/40 bg-white/10 backdrop-blur-md flex items-center justify-center shadow-lg">
                 {form.photoUrl ? (
                   <img
                     src={form.photoUrl}
@@ -324,13 +324,13 @@ export function MemberRegistrationModal({
                 ) : (
                   <div className="flex flex-col items-center justify-center text-sky-200/80">
                     {form.firstName || form.surname ? (
-                      <span className="text-2xl font-bold tracking-tight text-white">
+                      <span className="text-xl font-bold tracking-tight text-white">
                         {initials}
                       </span>
                     ) : (
                       <>
-                        <Camera className="w-6 h-6" />
-                        <span className="text-[10px] font-medium mt-1">No Photo</span>
+                        <Camera className="w-5 h-5" />
+                        <span className="text-[10px] font-medium mt-0.5">No Photo</span>
                       </>
                     )}
                   </div>
@@ -348,18 +348,18 @@ export function MemberRegistrationModal({
                 disabled={processingPhoto}
                 onClick={() => photoInputRef.current?.click()}
                 title={form.photoUrl ? 'Change Profile Picture' : 'Upload Profile Picture'}
-                className="absolute -bottom-2 -right-2 w-8 h-8 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 flex items-center justify-center shadow-md border-2 border-[#0e2652] transition-colors cursor-pointer disabled:opacity-60"
+                className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 flex items-center justify-center shadow-md border-2 border-[#0e2652] transition-colors cursor-pointer disabled:opacity-60"
               >
-                <Camera className="w-4 h-4" />
+                <Camera className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
               <button
                 type="button"
                 disabled={processingPhoto}
                 onClick={() => photoInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-white/12 hover:bg-white/20 border border-white/15 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-white bg-white/12 hover:bg-white/20 border border-white/15 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
               >
                 <Camera className="w-3.5 h-3.5 text-sky-300" />
                 {processingPhoto
@@ -375,22 +375,22 @@ export function MemberRegistrationModal({
                     setForm((prev) => ({ ...prev, photoUrl: '' }));
                     setPhotoError(null);
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-200 bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 rounded-lg transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-rose-200 bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 rounded-lg transition-colors cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3 h-3" />
                   Remove
                 </button>
               )}
             </div>
-            {photoError && <p className="mt-2 text-xs text-rose-300">{photoError}</p>}
+            {photoError && <p className="mt-1.5 text-xs text-rose-300">{photoError}</p>}
 
-            <h3 className="mt-3.5 text-lg font-bold tracking-tight text-white leading-snug break-words max-w-full">
+            <h3 className="mt-2.5 text-base font-bold tracking-tight text-white leading-snug break-words max-w-full">
               {liveFullName || 'New Adult Member'}
             </h3>
-            <div className="mt-1 text-xs font-mono text-sky-300/90 tabular-nums">
+            <div className="mt-0.5 text-xs font-mono text-sky-300/90 tabular-nums">
               {editingMember ? formatShortMemberId(editingMember.membershipNumber) : 'ZA-AUTO'}
             </div>
-            <div className="mt-1.5 text-xs text-blue-100/85">
+            <div className="mt-1 text-xs text-blue-100/85">
               <span>{form.officerClass}</span>
               <span className="mx-1.5 text-blue-300/50">·</span>
               <span
@@ -408,7 +408,7 @@ export function MemberRegistrationModal({
           </div>
 
           {/* Profile Readiness Bar */}
-          <div className="bg-white/7 border border-white/10 rounded-xl p-3.5 space-y-2">
+          <div className="bg-white/7 border border-white/10 rounded-xl p-2.5 space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-blue-100">Profile Completeness</span>
               <span className="font-mono font-bold tabular-nums text-sky-300">
@@ -423,10 +423,10 @@ export function MemberRegistrationModal({
           </div>
 
           {/* Detailed Profile Breakdown */}
-          <div className="space-y-4 text-left flex-1">
+          <div className="space-y-2.5 text-left flex-1">
             {/* Personal Summary */}
-            <div className="pt-3 border-t border-white/12">
-              <div className="flex items-center justify-between mb-1.5">
+            <div className="pt-2 border-t border-white/12">
+              <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
                   <User className="w-3.5 h-3.5" />
                   Detailed Profile
@@ -463,8 +463,8 @@ export function MemberRegistrationModal({
             </div>
 
             {/* Contact Summary */}
-            <div className="pt-3 border-t border-white/12">
-              <div className="flex items-center justify-between mb-1.5">
+            <div className="pt-2 border-t border-white/12">
+              <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
                   <Phone className="w-3.5 h-3.5" />
                   Contact &amp; Residence
@@ -503,8 +503,8 @@ export function MemberRegistrationModal({
             </div>
 
             {/* Church & Lifecycle Summary */}
-            <div className="pt-3 border-t border-white/12">
-              <div className="flex items-center justify-between mb-1.5">
+            <div className="pt-2 border-t border-white/12">
+              <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-semibold text-violet-300 flex items-center gap-1.5">
                   <Shield className="w-3.5 h-3.5" />
                   Assembly &amp; Standing
@@ -552,7 +552,7 @@ export function MemberRegistrationModal({
         {/* RIGHT PANEL: FILL INFORMATION FORM */}
         <div className="lg:col-span-8 bg-slate-50/90 dark:bg-slate-950/75 flex flex-col lg:overflow-hidden">
           {/* Interactive Section Stepper */}
-          <div className="px-5 sm:px-6 pt-5 pb-4 bg-white/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800 shrink-0">
+          <div className="px-4 sm:px-5 pt-3 pb-2.5 bg-white/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800 shrink-0">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {STEPS.map((step, idx) => {
                 const StepIcon = step.icon;
@@ -568,13 +568,13 @@ export function MemberRegistrationModal({
                     key={step.k}
                     type="button"
                     onClick={() => setFormStep(step.k)}
-                    className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer border ${
+                    className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
                       isActive
                         ? `${step.activeClass} border-transparent`
                         : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200/90 dark:border-slate-700/70 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
-                    <span className="flex items-center gap-2 min-w-0">
+                    <span className="flex items-center gap-1.5 min-w-0">
                       <StepIcon className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">
                         {idx + 1}. {step.shortLabel}
@@ -590,14 +590,14 @@ export function MemberRegistrationModal({
           </div>
 
           {/* Scrollable Form Fields Area */}
-          <div className="p-5 sm:p-6 space-y-5 flex-1 lg:overflow-y-auto">
+          <div className="p-4 sm:p-5 space-y-3.5 flex-1 lg:overflow-y-auto">
             {formStep === 'personal' && (
-              <div className="space-y-5">
+              <div className="space-y-3.5">
                 {/* Identity Block — Cobalt Blue Tint */}
-                <div className="rounded-xl p-4 sm:p-5 bg-blue-50/60 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-500/20 space-y-4">
-                  <div className="flex items-center gap-2 pb-2.5 border-b border-blue-200/60 dark:border-blue-500/20">
-                    <div className="w-7 h-7 rounded-lg bg-blue-700 dark:bg-blue-600 text-white flex items-center justify-center shadow-2xs">
-                      <UserCircle2 className="w-4 h-4" />
+                <div className="rounded-xl p-3.5 bg-blue-50/60 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-500/20 space-y-3">
+                  <div className="flex items-center gap-2 pb-2 border-b border-blue-200/60 dark:border-blue-500/20">
+                    <div className="w-6 h-6 rounded-lg bg-blue-700 dark:bg-blue-600 text-white flex items-center justify-center shadow-2xs">
+                      <UserCircle2 className="w-3.5 h-3.5" />
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -609,7 +609,7 @@ export function MemberRegistrationModal({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                     <div className="sm:col-span-4">
                       <FieldTitle icon={Award} label="Title" tone="blue" />
                       <select
@@ -662,10 +662,10 @@ export function MemberRegistrationModal({
                 </div>
 
                 {/* Demographics & Background — Soft Indigo/Teal Tint */}
-                <div className="rounded-xl p-4 sm:p-5 bg-indigo-50/45 dark:bg-indigo-950/20 border border-indigo-200/75 dark:border-indigo-500/20 space-y-4">
-                  <div className="flex items-center gap-2 pb-2.5 border-b border-indigo-200/60 dark:border-indigo-500/20">
-                    <div className="w-7 h-7 rounded-lg bg-indigo-600 dark:bg-indigo-500 text-white flex items-center justify-center shadow-2xs">
-                      <Briefcase className="w-4 h-4" />
+                <div className="rounded-xl p-3.5 bg-indigo-50/45 dark:bg-indigo-950/20 border border-indigo-200/75 dark:border-indigo-500/20 space-y-3">
+                  <div className="flex items-center gap-2 pb-2 border-b border-indigo-200/60 dark:border-indigo-500/20">
+                    <div className="w-6 h-6 rounded-lg bg-indigo-600 dark:bg-indigo-500 text-white flex items-center justify-center shadow-2xs">
+                      <Briefcase className="w-3.5 h-3.5" />
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -677,7 +677,7 @@ export function MemberRegistrationModal({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <FieldTitle icon={Calendar} label="Date of Birth" tone="violet" />
                       <DatePicker
@@ -770,12 +770,12 @@ export function MemberRegistrationModal({
             )}
 
             {formStep === 'contact' && (
-              <div className="space-y-5">
+              <div className="space-y-3.5">
                 {/* Direct Reach & Location — Emerald Tint */}
-                <div className="rounded-xl p-4 sm:p-5 bg-emerald-50/55 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-500/20 space-y-4">
-                  <div className="flex items-center gap-2 pb-2.5 border-b border-emerald-200/60 dark:border-emerald-500/20">
-                    <div className="w-7 h-7 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white flex items-center justify-center shadow-2xs">
-                      <Phone className="w-4 h-4" />
+                <div className="rounded-xl p-3.5 bg-emerald-50/55 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-500/20 space-y-3">
+                  <div className="flex items-center gap-2 pb-2 border-b border-emerald-200/60 dark:border-emerald-500/20">
+                    <div className="w-6 h-6 rounded-lg bg-emerald-700 dark:bg-emerald-600 text-white flex items-center justify-center shadow-2xs">
+                      <Phone className="w-3.5 h-3.5" />
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -787,7 +787,7 @@ export function MemberRegistrationModal({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <FieldTitle icon={Phone} label="Primary Phone" required tone="emerald" />
                       <input
@@ -866,10 +866,10 @@ export function MemberRegistrationModal({
                 </div>
 
                 {/* Emergency Contact — Warm Amber Tint */}
-                <div className="rounded-xl p-4 sm:p-5 bg-amber-50/55 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-500/20 space-y-4">
-                  <div className="flex items-center gap-2 pb-2.5 border-b border-amber-200/60 dark:border-amber-500/20">
-                    <div className="w-7 h-7 rounded-lg bg-amber-600 dark:bg-amber-500 text-white flex items-center justify-center shadow-2xs">
-                      <ShieldAlert className="w-4 h-4" />
+                <div className="rounded-xl p-3.5 bg-amber-50/55 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-500/20 space-y-3">
+                  <div className="flex items-center gap-2 pb-2 border-b border-amber-200/60 dark:border-amber-500/20">
+                    <div className="w-6 h-6 rounded-lg bg-amber-600 dark:bg-amber-500 text-white flex items-center justify-center shadow-2xs">
+                      <ShieldAlert className="w-3.5 h-3.5" />
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -881,7 +881,7 @@ export function MemberRegistrationModal({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <FieldTitle icon={User} label="Contact Name" tone="amber" />
                       <input
@@ -921,12 +921,12 @@ export function MemberRegistrationModal({
             )}
 
             {formStep === 'church' && (
-              <div className="space-y-5">
+              <div className="space-y-3.5">
                 {/* Assembly Placement — Violet Tint */}
-                <div className="rounded-xl p-4 sm:p-5 bg-violet-50/55 dark:bg-violet-950/25 border border-violet-200/80 dark:border-violet-500/20 space-y-4">
-                  <div className="flex items-center gap-2 pb-2.5 border-b border-violet-200/60 dark:border-violet-500/20">
-                    <div className="w-7 h-7 rounded-lg bg-violet-700 dark:bg-violet-600 text-white flex items-center justify-center shadow-2xs">
-                      <Shield className="w-4 h-4" />
+                <div className="rounded-xl p-3.5 bg-violet-50/55 dark:bg-violet-950/25 border border-violet-200/80 dark:border-violet-500/20 space-y-3">
+                  <div className="flex items-center gap-2 pb-2 border-b border-violet-200/60 dark:border-violet-500/20">
+                    <div className="w-6 h-6 rounded-lg bg-violet-700 dark:bg-violet-600 text-white flex items-center justify-center shadow-2xs">
+                      <Shield className="w-3.5 h-3.5" />
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -938,7 +938,7 @@ export function MemberRegistrationModal({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <FieldTitle icon={Shield} label="Officer Class" tone="violet" />
                       <select
@@ -991,10 +991,10 @@ export function MemberRegistrationModal({
                 </div>
 
                 {/* Spiritual Milestones — Teal Tint */}
-                <div className="rounded-xl p-4 sm:p-5 bg-teal-50/55 dark:bg-teal-950/25 border border-teal-200/80 dark:border-teal-500/20 space-y-4">
-                  <div className="flex items-center gap-2 pb-2.5 border-b border-teal-200/60 dark:border-teal-500/20">
-                    <div className="w-7 h-7 rounded-lg bg-teal-700 dark:bg-teal-600 text-white flex items-center justify-center shadow-2xs">
-                      <Droplets className="w-4 h-4" />
+                <div className="rounded-xl p-3.5 bg-teal-50/55 dark:bg-teal-950/25 border border-teal-200/80 dark:border-teal-500/20 space-y-3">
+                  <div className="flex items-center gap-2 pb-2 border-b border-teal-200/60 dark:border-teal-500/20">
+                    <div className="w-6 h-6 rounded-lg bg-teal-700 dark:bg-teal-600 text-white flex items-center justify-center shadow-2xs">
+                      <Droplets className="w-3.5 h-3.5" />
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -1096,12 +1096,12 @@ export function MemberRegistrationModal({
             )}
 
             {formStep === 'lifecycle' && (
-              <div className="space-y-5">
+              <div className="space-y-3.5">
                 {/* Core Standing — Amber Tint */}
-                <div className="rounded-xl p-4 sm:p-5 bg-amber-50/55 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-500/20 space-y-4">
-                  <div className="flex items-center gap-2 pb-2.5 border-b border-amber-200/60 dark:border-amber-500/20">
-                    <div className="w-7 h-7 rounded-lg bg-amber-600 dark:bg-amber-500 text-white flex items-center justify-center shadow-2xs">
-                      <Activity className="w-4 h-4" />
+                <div className="rounded-xl p-3.5 bg-amber-50/55 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-500/20 space-y-3">
+                  <div className="flex items-center gap-2 pb-2 border-b border-amber-200/60 dark:border-amber-500/20">
+                    <div className="w-6 h-6 rounded-lg bg-amber-600 dark:bg-amber-500 text-white flex items-center justify-center shadow-2xs">
+                      <Activity className="w-3.5 h-3.5" />
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -1113,7 +1113,7 @@ export function MemberRegistrationModal({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <FieldTitle icon={Activity} label="Core Membership Status" tone="amber" />
                       <select
@@ -1250,7 +1250,7 @@ export function MemberRegistrationModal({
                 </div>
 
                 {/* Mobility & Pastoral Notes — Cool Slate Tint */}
-                <div className="rounded-xl p-4 sm:p-5 bg-white dark:bg-slate-900/70 border border-slate-200/90 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-xl p-3.5 bg-white dark:bg-slate-900/70 border border-slate-200/90 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <FieldTitle
                       icon={ArrowLeftRight}
@@ -1293,7 +1293,7 @@ export function MemberRegistrationModal({
           </div>
 
           {/* Sticky Form Footer */}
-          <div className="px-5 sm:px-6 py-4 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="px-4 sm:px-5 py-3 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
             <div className="flex items-center gap-2">
               {canGoBack && (
                 <button

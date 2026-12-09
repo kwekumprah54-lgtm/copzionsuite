@@ -713,7 +713,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                           autoComplete="email"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          placeholder={BOOTSTRAPPED_ADMIN_EMAIL}
+                          placeholder="example@gmail.com"
                           className={inputClass}
                         />
                       </div>
