@@ -11,6 +11,7 @@ import {
   Calendar,
   Users,
   Clock,
+  Expand,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
@@ -40,7 +41,52 @@ import {
   StaggerItem,
   StatusText,
 } from '../components/ui/Primitives';
-import type { AttendanceRecord, AttendanceSession } from '../types';
+import { MemberPhotoLightbox } from '../components/members/MemberPhotoLightbox';
+import type { AttendanceRecord, AttendanceSession, Member } from '../types';
+
+function getMemberInitials(member: Member): string {
+  const parts = [member.firstName, member.surname].filter(Boolean);
+  if (parts.length > 0) {
+    return parts
+      .map((p) => p[0]?.toUpperCase() || '')
+      .join('')
+      .slice(0, 2);
+  }
+  return (member.fullName || 'M').slice(0, 2).toUpperCase();
+}
+
+function MemberAvatarButton({
+  member,
+  onViewLarge,
+  sizeClass = 'w-11 h-11',
+}: {
+  member: Member;
+  onViewLarge: (member: Member) => void;
+  sizeClass?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onViewLarge(member)}
+      title={`View large photo for ${member.fullName}`}
+      aria-label={`View large photo for ${member.fullName}`}
+      className={`group relative ${sizeClass} rounded-xl overflow-hidden bg-gradient-to-br from-[#0e2a5c] to-blue-700 text-white font-bold text-xs flex items-center justify-center shrink-0 ring-1 ring-slate-200/90 dark:ring-slate-700 hover:ring-blue-500 dark:hover:ring-sky-400 transition-all cursor-zoom-in shadow-2xs`}
+    >
+      {member.photoUrl ? (
+        <img
+          src={member.photoUrl}
+          alt={member.fullName}
+          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-150"
+        />
+      ) : (
+        <span>{getMemberInitials(member)}</span>
+      )}
+      <span className="absolute inset-0 bg-slate-950/45 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+        <Expand className="w-3.5 h-3.5" />
+      </span>
+    </button>
+  );
+}
 
 export function AttendanceView() {
   const { profile, settings } = useAuth();
@@ -59,6 +105,7 @@ export function AttendanceView() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [qrModalSession, setQrModalSession] = useState<AttendanceSession | null>(null);
+  const [photoPreviewMember, setPhotoPreviewMember] = useState<Member | null>(null);
   const [correcting, setCorrecting] = useState<AttendanceRecord | null>(null);
   const [correctionStatus, setCorrectionStatus] = useState<AttendanceRecord['status']>('Excused');
   const [correctionReason, setCorrectionReason] = useState('');
@@ -94,6 +141,11 @@ export function AttendanceView() {
         .filter((m) => !m.archived && m.membershipStatus === 'Active')
         .sort((a, b) => a.fullName.localeCompare(b.fullName)),
     [members]
+  );
+
+  const selectedQrMember = useMemo(
+    () => activeMembers.find((m) => m.id === qrMemberId) || null,
+    [activeMembers, qrMemberId]
   );
 
   const sessionRecords = useMemo(
@@ -477,22 +529,36 @@ export function AttendanceView() {
                   className={inputClass}
                 />
 
-                <div className="divide-y divide-slate-100 dark:divide-slate-800/80 max-h-96 overflow-y-auto">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800/80 max-h-[28rem] overflow-y-auto">
                   {filteredCheckInMembers.map((m) => {
                     const rec = sessionRecords.find((r) => r.memberId === m.id);
                     const isChecked = checkedInMemberIds.has(m.id);
                     return (
                       <div key={m.id} className="py-3 flex items-center justify-between gap-3 text-sm">
-                        <div className="min-w-0">
-                          <div className="font-semibold text-slate-950 dark:text-slate-100 truncate">{m.fullName}</div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400">
-                            <span className="font-mono text-blue-800 dark:text-blue-300">
-                              {formatShortMemberId(m.membershipNumber)}
-                            </span>{' '}
-                            · {m.officerClass}
+                        <div className="flex items-center gap-3 min-w-0">
+                          <MemberAvatarButton member={m} onViewLarge={setPhotoPreviewMember} />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-950 dark:text-slate-100 truncate">
+                              {m.fullName}
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                              <span className="font-mono text-blue-800 dark:text-blue-300">
+                                {formatShortMemberId(m.membershipNumber)}
+                              </span>{' '}
+                              · {m.officerClass}
+                            </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setPhotoPreviewMember(m)}
+                            title={`View large photo for ${m.fullName}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            <Expand className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                            <span className="hidden sm:inline">View Large</span>
+                          </button>
                           {isChecked && rec ? (
                             <>
                               <StatusText label={`${rec.status} (${rec.checkInMethod})`} tone="positive" />
@@ -518,7 +584,7 @@ export function AttendanceView() {
                                 type="button"
                                 disabled={saving}
                                 onClick={() => handleManualCheckIn(m.id)}
-                                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-[#0e2a5c] to-blue-700 dark:from-blue-600 dark:to-indigo-600 hover:brightness-110 active:scale-[0.98] rounded-lg shadow-2xs transition-all cursor-pointer"
+                                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-[#0e2a5c] to-blue-700 dark:from-blue-600 dark:to-indigo-600 hover:brightness-110 active:scale-[0.98] rounded-lg shadow-2xs transition-all whitespace-nowrap cursor-pointer"
                               >
                                 Check In
                               </button>
@@ -570,6 +636,34 @@ export function AttendanceView() {
                     ))}
                   </select>
                 </div>
+                {selectedQrMember && (
+                  <div className="p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/60 flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <MemberAvatarButton
+                        member={selectedQrMember}
+                        onViewLarge={setPhotoPreviewMember}
+                        sizeClass="w-10 h-10"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-950 dark:text-slate-100 truncate">
+                          {selectedQrMember.fullName}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                          {formatShortMemberId(selectedQrMember.membershipNumber)} ·{' '}
+                          {selectedQrMember.officerClass}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPhotoPreviewMember(selectedQrMember)}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-blue-700 dark:text-sky-300 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Expand className="w-3 h-3" />
+                      View Large
+                    </button>
+                  </div>
+                )}
                 <button
                   type="submit"
                   disabled={saving || activeSession.status !== 'Open'}
@@ -613,7 +707,7 @@ export function AttendanceView() {
                   key={r.member.id}
                   className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={`w-9 h-9 rounded-xl font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
                         i === 0
@@ -627,6 +721,11 @@ export function AttendanceView() {
                     >
                       #{i + 1}
                     </div>
+                    <MemberAvatarButton
+                      member={r.member}
+                      onViewLarge={setPhotoPreviewMember}
+                      sizeClass="w-10 h-10"
+                    />
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-950 dark:text-slate-100 truncate">{r.member.fullName}</div>
                       <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -635,7 +734,15 @@ export function AttendanceView() {
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-5 shrink-0">
+                  <div className="flex items-center gap-4 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPhotoPreviewMember(r.member)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Expand className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                      <span>View Large</span>
+                    </button>
                     <div className="text-right">
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">Sessions</div>
                       <div className="font-mono text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-200">
@@ -677,17 +784,35 @@ export function AttendanceView() {
               {absenceAlerts.map((m) => (
                 <StaggerItem
                   key={m.id}
-                  className="rounded-xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/40 dark:bg-amber-950/25 px-4 py-3 flex items-center justify-between gap-4"
+                  className="rounded-xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/40 dark:bg-amber-950/25 px-4 py-3 flex items-center justify-between gap-3"
                 >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-slate-950 dark:text-slate-100 truncate">{m.fullName}</div>
-                    <div className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                      {m.shepherdingGroup || 'Unassigned'} · {m.officerClass}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <MemberAvatarButton
+                      member={m}
+                      onViewLarge={setPhotoPreviewMember}
+                      sizeClass="w-10 h-10"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-950 dark:text-slate-100 truncate">{m.fullName}</div>
+                      <div className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                        {m.shepherdingGroup || 'Unassigned'} · {m.officerClass}
+                      </div>
                     </div>
                   </div>
-                  <span className="font-mono text-xs font-semibold text-amber-900 dark:text-amber-300 shrink-0">
-                    {m.primaryPhone}
-                  </span>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPhotoPreviewMember(m)}
+                      title={`View large photo for ${m.fullName}`}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Expand className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                      <span className="hidden sm:inline">View Large</span>
+                    </button>
+                    <span className="font-mono text-xs font-semibold text-amber-900 dark:text-amber-300 tabular-nums">
+                      {m.primaryPhone}
+                    </span>
+                  </div>
                 </StaggerItem>
               ))}
             </StaggerGrid>
@@ -817,6 +942,16 @@ export function AttendanceView() {
           </div>
         </form>
       </Modal>
+
+      <MemberPhotoLightbox
+        open={Boolean(photoPreviewMember)}
+        onClose={() => setPhotoPreviewMember(null)}
+        photoUrl={photoPreviewMember?.photoUrl}
+        fullName={photoPreviewMember?.fullName || ''}
+        initials={photoPreviewMember ? getMemberInitials(photoPreviewMember) : 'M'}
+        dateOfBirth={photoPreviewMember?.dateOfBirth}
+        memberId={photoPreviewMember?.membershipNumber}
+      />
     </div>
   );
 }
