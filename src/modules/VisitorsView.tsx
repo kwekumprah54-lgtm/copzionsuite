@@ -13,7 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { hasPermission } from '../lib/permissions';
 import { DEFAULT_SERVICE_CATEGORIES } from '../lib/constants';
-import { todayIsoDate } from '../lib/utils';
+import { formatShortMemberId, todayIsoDate } from '../lib/utils';
 import {
   addVisitorFollowUp,
   convertVisitorToMember,
@@ -159,7 +159,7 @@ export function VisitorsView() {
       const res = await convertVisitorToMember(v, profile);
       setBanner({
         type: 'success',
-        message: `Visitor ${v.fullName} converted to Full Member (${res.membershipNumber}). Original visit history preserved.`,
+        message: `Visitor ${v.fullName} converted to Full Member (${formatShortMemberId(res.membershipNumber)}). Original visit history preserved.`,
       });
       setSelected(null);
     } catch (err) {

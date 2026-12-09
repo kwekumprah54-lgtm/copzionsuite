@@ -14,7 +14,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { hasPermission } from '../lib/permissions';
 import { DEFAULT_SHEPHERDING_GROUPS } from '../lib/constants';
-import { todayIsoDate } from '../lib/utils';
+import { formatShortMemberId, todayIsoDate } from '../lib/utils';
 import {
   addConvertFollowUp,
   convertNewConvertToMember,
@@ -156,7 +156,7 @@ export function ConvertsView() {
       const res = await convertNewConvertToMember(c, profile);
       setBanner({
         type: 'success',
-        message: `${c.fullName} converted to Full Member (${res.membershipNumber}) with convert history preserved.`,
+        message: `${c.fullName} converted to Full Member (${formatShortMemberId(res.membershipNumber)}) with convert history preserved.`,
       });
       setSelected(null);
     } catch (err) {

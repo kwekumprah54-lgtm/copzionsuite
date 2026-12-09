@@ -16,7 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { SYSTEM_LOGO_URL } from '../lib/constants';
 import { hasPermission } from '../lib/permissions';
-import { calculateAge, todayIsoDate } from '../lib/utils';
+import { calculateAge, formatShortMemberId, todayIsoDate } from '../lib/utils';
 import {
   createBaptismRecord,
   createChildProfile,
@@ -419,7 +419,7 @@ export function ChildrenView() {
                   .filter((m) => !m.archived)
                   .map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.fullName} ({m.membershipNumber}) — {m.primaryPhone}
+                      {m.fullName} ({formatShortMemberId(m.membershipNumber)}) — {m.primaryPhone}
                     </option>
                   ))}
               </select>
@@ -789,7 +789,7 @@ export function BaptismView() {
                 .filter((m) => !m.archived)
                 .map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.fullName} ({m.membershipNumber})
+                    {m.fullName} ({formatShortMemberId(m.membershipNumber)})
                   </option>
                 ))}
             </select>

@@ -28,7 +28,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { useTheme } from '../context/ThemeContext';
 import { hasPermission } from '../lib/permissions';
-import { calculateAge, formatCurrency, isBirthdayToday } from '../lib/utils';
+import { calculateAge, formatCurrency, formatShortMemberId, isBirthdayToday } from '../lib/utils';
 import { seedSampleAssemblyData } from '../services/supabaseService';
 import {
   AnimatedValue,
@@ -666,7 +666,10 @@ export function DashboardView({ onNavigate }: { onNavigate: (m: ModuleKey) => vo
                         {m.fullName}
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        <span className="font-mono text-blue-700 dark:text-sky-400">{m.membershipNumber}</span> ·{' '}
+                        <span className="font-mono text-blue-700 dark:text-sky-400">
+                          {formatShortMemberId(m.membershipNumber)}
+                        </span>{' '}
+                        ·{' '}
                         {m.officerClass} · {m.shepherdingGroup || 'Unassigned'}
                       </div>
                     </div>

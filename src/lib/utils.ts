@@ -6,6 +6,30 @@ export function clampStr(val: string | undefined | null, maxLen: number): string
   return val.trim().slice(0, maxLen);
 }
 
+/**
+ * Normalizes and shortens legacy long member numbers (e.g. "COP-ZION-2026-0001")
+ * into the compact assembly format "ZA-001" while preserving already-short IDs.
+ */
+export function formatShortMemberId(memberId?: string | null): string {
+  const raw = (memberId || '').trim();
+  if (!raw) return '—';
+  const legacyMatch = raw.match(/^COP-ZION-\d{4}-(\d+)$/i);
+  if (legacyMatch) {
+    const seq = Number.parseInt(legacyMatch[1], 10);
+    if (Number.isFinite(seq) && seq > 0) {
+      return `ZA-${String(seq).padStart(3, '0')}`;
+    }
+  }
+  const shortMatch = raw.match(/^ZA-(\d+)$/i);
+  if (shortMatch) {
+    const seq = Number.parseInt(shortMatch[1], 10);
+    if (Number.isFinite(seq) && seq > 0) {
+      return `ZA-${String(seq).padStart(3, '0')}`;
+    }
+  }
+  return raw;
+}
+
 export function normalizePhone(raw: string): string {
   const cleaned = raw.replace(/[^\d+]/g, '').trim();
   if (!cleaned) return '';
@@ -103,12 +127,83 @@ export function exportToCsv(rows: Record<string, unknown>[], filename: string) {
   downloadBlob(csv, filename.endsWith('.csv') ? filename : `${filename}.csv`, 'text/csv;charset=utf-8;');
 }
 
+export function buildMemberExportRow(m: Member, includeFullDataUrl = false): Record<string, unknown> {
+  const shortId = formatShortMemberId(m.membershipNumber);
+  const age = calculateAge(m.dateOfBirth);
+  const safePhotoValue = !m.photoUrl
+    ? ''
+    : includeFullDataUrl || m.photoUrl.length <= 32000
+      ? m.photoUrl
+      : `${shortId}.jpg`;
+
+  return {
+    'Member ID': shortId,
+    Title: m.title || '',
+    'First Name': m.firstName,
+    'Middle Name': m.middleName || '',
+    Surname: m.surname,
+    'Full Name': m.fullName,
+    Gender: m.gender,
+    'Date of Birth': m.dateOfBirth || '',
+    Age: age ?? '',
+    'Marital Status': m.maritalStatus || '',
+    Hometown: m.hometown || '',
+    'Place of Birth': m.placeOfBirth || '',
+    Occupation: m.occupation || '',
+    'Education Level': m.educationLevel || '',
+    'Primary Phone': m.primaryPhone,
+    'Alternative Phone': m.alternativePhone || '',
+    Email: m.email || '',
+    'GPS Address': m.gpsAddress || '',
+    'House Number': m.houseNumber || '',
+    'Street Name': m.streetName || '',
+    Suburb: m.suburb || '',
+    'Residential Address': m.residentialAddress || '',
+    'Emergency Contact Name': m.emergencyContactName || '',
+    'Emergency Contact Phone': m.emergencyContactPhone || '',
+    'Emergency Contact Relationship': m.emergencyContactRelationship || '',
+    'Officer Class': m.officerClass,
+    'Shepherding Group': m.shepherdingGroup || '',
+    Ministry: m.ministry || '',
+    'Membership Class Completed': m.membershipClassCompleted ? 'Yes' : 'No',
+    'Onboarding Complete': m.onboardingComplete ? 'Yes' : 'No',
+    'Water Baptised': m.waterBaptised ? 'Yes' : 'No',
+    'Water Baptism Date': m.waterBaptismDate || '',
+    'Baptism Minister': m.baptismMinister || '',
+    'Baptism District': m.baptismDistrict || '',
+    'Holy Spirit Baptised': m.holySpiritBaptised ? 'Yes' : 'No',
+    'Holy Spirit Baptism Date': m.holySpiritBaptismDate || '',
+    Status: m.membershipStatus,
+    Suspended: m.isSuspended ? 'Yes' : 'No',
+    'Suspension Date': m.suspensionDate || '',
+    'Suspension Reason': m.suspensionReason || '',
+    'Suspension End Date': m.suspensionEndDate || '',
+    'Transfer District': m.transferDistrict || '',
+    'Transfer Date': m.transferDate || '',
+    'Transfer Reason': m.transferReason || '',
+    'Travel Date': m.travelDate || '',
+    'Travel Destination': m.travelDestination || '',
+    'Travel Reason': m.travelReason || '',
+    Schooling: m.isSchooling ? 'Yes' : 'No',
+    'School Name': m.schoolName || '',
+    'School Programme': m.schoolProgramme || '',
+    'School Start Date': m.schoolStartDate || '',
+    'School Expected Graduation': m.schoolExpectedGraduation || '',
+    'School Notes': m.schoolNotes || '',
+    Notes: m.notes || '',
+    'Has Profile Photo': m.photoUrl ? 'Yes' : 'No',
+    'Photo URL': safePhotoValue,
+  };
+}
+
 export function exportMembersToGoogleContactsCsv(members: Member[]) {
   const rows = members.map((m) => ({
     Name: m.fullName,
     'Given Name': m.firstName,
     'Additional Name': m.middleName || '',
     'Family Name': m.surname,
+    Birthday: m.dateOfBirth || '',
+    Occupation: m.occupation || '',
     'Group Membership': `COP Zion Assembly ::: ${m.shepherdingGroup || 'General'}`,
     'E-mail 1 - Type': 'Home',
     'E-mail 1 - Value': m.email || '',
@@ -119,7 +214,7 @@ export function exportMembersToGoogleContactsCsv(members: Member[]) {
     'Address 1 - Formatted': [m.houseNumber, m.streetName, m.suburb, m.residentialAddress, m.gpsAddress]
       .filter(Boolean)
       .join(', '),
-    Notes: `Member No: ${m.membershipNumber} | Officer: ${m.officerClass} | Status: ${m.membershipStatus}`,
+    Notes: `Member ID: ${formatShortMemberId(m.membershipNumber)} | Officer: ${m.officerClass} | Status: ${m.membershipStatus}`,
   }));
   exportToCsv(rows, `cop-zion-google-contacts-${todayIsoDate()}.csv`);
 }
@@ -137,10 +232,12 @@ export function exportMembersToVcf(members: Member[]) {
     ];
     if (m.alternativePhone) lines.push(`TEL;TYPE=VOICE:${m.alternativePhone}`);
     if (m.email) lines.push(`EMAIL:${m.email}`);
+    if (m.dateOfBirth) lines.push(`BDAY:${m.dateOfBirth}`);
+    if (m.occupation) lines.push(`ROLE:${m.occupation}`);
     if (m.residentialAddress || m.suburb) {
       lines.push(`ADR;TYPE=HOME:;;${m.residentialAddress || ''};${m.suburb || ''};;;`);
     }
-    lines.push(`NOTE:Membership No ${m.membershipNumber}`);
+    lines.push(`NOTE:Member ID ${formatShortMemberId(m.membershipNumber)}`);
     lines.push('END:VCARD');
     return lines.join('\r\n');
   });
@@ -157,6 +254,22 @@ function downloadBlob(content: string, filename: string, mimeType: string) {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+export function triggerProfilePrint(onBeforePrint?: () => void) {
+  onBeforePrint?.();
+  document.body.classList.add('printing-profile');
+  const cleanup = () => {
+    document.body.classList.remove('printing-profile');
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      window.print();
+      window.setTimeout(cleanup, 1500);
+    });
+  });
 }
 
 export function generateOpaqueToken(length = 24): string {

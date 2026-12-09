@@ -662,7 +662,7 @@ as $$
     );
 $$;
 
--- Atomic sequential code generator (COP-ZION-YYYY-NNNN, RCP-..., PV-..., JE-...)
+-- Atomic sequential code generator (ZA-001 for members, RCP-..., PV-..., JE-...)
 create or replace function public.next_sequential_code(
   p_assembly_id text,
   p_counter_key text,
@@ -691,6 +691,10 @@ begin
     set current_value = public.system_counters.current_value + 1,
         updated_at = now()
   returning current_value into v_next;
+
+  if p_counter_key = 'members' then
+    return p_prefix || '-' || lpad(v_next::text, 3, '0');
+  end if;
 
   return p_prefix || '-' || v_year || '-' || lpad(v_next::text, 4, '0');
 end;
@@ -1138,6 +1142,16 @@ begin
     on conflict (uid) do update
       set role = 'admin', active = true, updated_at = now();
   end if;
+-- Shorten any legacy COP-ZION-YYYY-NNNN member IDs to ZA-NNN
+do $$
+begin
+  update public.members
+  set membership_number = 'ZA-' || lpad(regexp_replace(membership_number, '^COP-ZION-\d{4}-0*(\d+)$', '\1', 'i'), 3, '0')
+  where membership_number ~* '^COP-ZION-\d{4}-\d+$';
+
+  update public.member_portal_profiles
+  set membership_number = 'ZA-' || lpad(regexp_replace(membership_number, '^COP-ZION-\d{4}-0*(\d+)$', '\1', 'i'), 3, '0')
+  where membership_number ~* '^COP-ZION-\d{4}-\d+$';
 exception when others then
   null;
 end $$;

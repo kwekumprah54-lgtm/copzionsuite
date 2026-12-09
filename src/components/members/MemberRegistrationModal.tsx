@@ -47,7 +47,7 @@ import {
   MEMBERSHIP_STATUSES,
   OFFICER_CLASSES,
 } from '../../lib/constants';
-import { calculateAge } from '../../lib/utils';
+import { calculateAge, formatShortMemberId } from '../../lib/utils';
 import {
   AnimatedProgressBar,
   DatePicker,
@@ -298,7 +298,7 @@ export function MemberRegistrationModal({
       onClose={onClose}
       title={
         editingMember
-          ? `Edit Adult Member — ${editingMember.membershipNumber}`
+          ? `Edit Adult Member — ${formatShortMemberId(editingMember.membershipNumber)}`
           : 'Register New Adult Member'
       }
       subtitle="Live member profile preview on the left paired with guided registration forms on the right."
@@ -388,7 +388,7 @@ export function MemberRegistrationModal({
               {liveFullName || 'New Adult Member'}
             </h3>
             <div className="mt-1 text-xs font-mono text-sky-300/90 tabular-nums">
-              {editingMember ? editingMember.membershipNumber : 'COP-ZION-AUTO'}
+              {editingMember ? formatShortMemberId(editingMember.membershipNumber) : 'ZA-AUTO'}
             </div>
             <div className="mt-1.5 text-xs text-blue-100/85">
               <span>{form.officerClass}</span>

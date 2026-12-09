@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import * as XLSX from 'xlsx';
 import {
   Plus,
@@ -19,6 +20,20 @@ import {
   Table2,
   Phone,
   MapPin,
+  Award,
+  Check,
+  CheckCircle2,
+  Church,
+  Copy,
+  GraduationCap,
+  HeartHandshake,
+  History,
+  User,
+  XCircle,
+  Expand,
+  Camera,
+  ImagePlus,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
@@ -26,15 +41,22 @@ import { hasPermission } from '../lib/permissions';
 import {
   DEFAULT_MINISTRIES,
   DEFAULT_SHEPHERDING_GROUPS,
+  EDUCATION_LEVELS,
+  MARITAL_STATUSES,
+  MEMBERSHIP_STATUSES,
   OFFICER_CLASSES,
+  SYSTEM_LOGO_URL,
 } from '../lib/constants';
 import {
+  buildMemberExportRow,
   calculateAge,
   exportMembersToGoogleContactsCsv,
   exportMembersToVcf,
   exportToExcel,
+  formatShortMemberId,
   normalizePhone,
   todayIsoDate,
+  triggerProfilePrint,
 } from '../lib/utils';
 import {
   createMember,
@@ -60,6 +82,7 @@ import {
   type MemberFormState,
   type MemberFormStep,
 } from '../components/members/MemberRegistrationModal';
+import { MemberPhotoLightbox } from '../components/members/MemberPhotoLightbox';
 import type { Member, MemberStatusHistory } from '../types';
 
 type MemberTab =
@@ -132,19 +155,136 @@ const EMPTY_FORM: MemberFormState = {
 
 interface ImportPreviewRow {
   rowIndex: number;
+  title: string;
   firstName: string;
+  middleName: string;
   surname: string;
   gender: 'Male' | 'Female';
+  dateOfBirth: string;
+  maritalStatus?: Member['maritalStatus'];
+  hometown: string;
+  placeOfBirth: string;
+  occupation: string;
+  educationLevel?: Member['educationLevel'];
   primaryPhone: string;
+  alternativePhone: string;
   email: string;
+  gpsAddress: string;
+  houseNumber: string;
+  streetName: string;
+  suburb: string;
+  residentialAddress: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  emergencyContactRelationship: string;
   officerClass: Member['officerClass'];
   shepherdingGroup: string;
-  dateOfBirth: string;
+  ministry: string;
+  membershipClassCompleted: boolean;
+  onboardingComplete: boolean;
+  waterBaptised: boolean;
+  waterBaptismDate: string;
+  baptismMinister: string;
+  baptismDistrict: string;
+  holySpiritBaptised: boolean;
+  holySpiritBaptismDate: string;
+  membershipStatus: Member['membershipStatus'];
+  isSuspended: boolean;
+  suspensionDate: string;
+  suspensionReason: string;
+  suspensionEndDate: string;
+  transferDistrict: string;
+  transferDate: string;
+  transferReason: string;
+  travelDate: string;
+  travelDestination: string;
+  travelReason: string;
+  isSchooling: boolean;
+  schoolName: string;
+  schoolProgramme: string;
+  schoolStartDate: string;
+  schoolExpectedGraduation: string;
+  schoolNotes: string;
+  notes: string;
+  photoUrl: string;
+  photoRef: string;
   errors: string[];
   isDuplicate: boolean;
 }
 
-const MAX_PHOTO_DATA_URL_LENGTH = 105000;
+function getRowCell(row: Record<string, unknown>, keys: string[]): unknown {
+  for (const key of keys) {
+    if (row[key] !== undefined && row[key] !== null && String(row[key]).trim() !== '') {
+      return row[key];
+    }
+  }
+  const normalizedMap = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(row)) {
+    if (v !== undefined && v !== null && String(v).trim() !== '') {
+      normalizedMap.set(k.trim().toLowerCase(), v);
+    }
+  }
+  for (const key of keys) {
+    const found = normalizedMap.get(key.trim().toLowerCase());
+    if (found !== undefined) return found;
+  }
+  return '';
+}
+
+function parseImportText(row: Record<string, unknown>, keys: string[]): string {
+  const val = getRowCell(row, keys);
+  return val === undefined || val === null ? '' : String(val).trim();
+}
+
+function parseImportBool(
+  row: Record<string, unknown>,
+  keys: string[],
+  defaultVal = false
+): boolean {
+  const raw = parseImportText(row, keys).toLowerCase();
+  if (!raw) return defaultVal;
+  if (['yes', 'y', 'true', '1', 'completed', 'baptised', 'active'].includes(raw)) return true;
+  if (['no', 'n', 'false', '0'].includes(raw)) return false;
+  return defaultVal;
+}
+
+function parseImportDate(row: Record<string, unknown>, keys: string[]): string {
+  const raw = getRowCell(row, keys);
+  if (raw === undefined || raw === null || raw === '') return '';
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    return raw.toISOString().slice(0, 10);
+  }
+  if (typeof raw === 'number' && raw > 1000 && raw < 100000) {
+    const parsed = XLSX.SSF.parse_date_code(raw);
+    if (parsed && parsed.y && parsed.m && parsed.d) {
+      return `${String(parsed.y).padStart(4, '0')}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
+    }
+  }
+  const text = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const slashMatch = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (slashMatch) {
+    const [, d, m, y] = slashMatch;
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  }
+  return text;
+}
+
+function matchEnumValue<T extends string>(raw: string, allowed: readonly T[]): T | undefined {
+  if (!raw) return undefined;
+  const norm = raw.trim().toLowerCase();
+  return allowed.find((item) => item.toLowerCase() === norm);
+}
+
+function normalizePhotoMatchKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+const MAX_PHOTO_DATA_URL_LENGTH = 240000;
 
 function compressProfileImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -163,17 +303,23 @@ function compressProfileImage(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('Unsupported or corrupted image file.'));
       img.onload = () => {
-        const attempts: Array<{ size: number; quality: number }> = [
-          { size: 320, quality: 0.82 },
-          { size: 280, quality: 0.74 },
-          { size: 240, quality: 0.66 },
-          { size: 200, quality: 0.56 },
+        const attempts: Array<{ maxDim: number; quality: number }> = [
+          { maxDim: 640, quality: 0.85 },
+          { maxDim: 640, quality: 0.76 },
+          { maxDim: 560, quality: 0.72 },
+          { maxDim: 480, quality: 0.68 },
+          { maxDim: 360, quality: 0.6 },
         ];
 
-        for (const { size, quality } of attempts) {
+        for (const { maxDim, quality } of attempts) {
+          const largestSide = Math.max(img.width, img.height, 1);
+          const scale = Math.min(1, maxDim / largestSide);
+          const targetW = Math.max(1, Math.round(img.width * scale));
+          const targetH = Math.max(1, Math.round(img.height * scale));
+
           const canvas = document.createElement('canvas');
-          canvas.width = size;
-          canvas.height = size;
+          canvas.width = targetW;
+          canvas.height = targetH;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
             reject(new Error('Image processing is not supported in this browser.'));
@@ -182,13 +328,8 @@ function compressProfileImage(file: File): Promise<string> {
 
           // Fill background white for transparent PNGs before JPEG encoding
           ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, size, size);
-
-          // Center-crop to square portrait
-          const minSide = Math.min(img.width, img.height);
-          const sx = (img.width - minSide) / 2;
-          const sy = (img.height - minSide) / 2;
-          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          ctx.fillRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
 
           const dataUrl = canvas.toDataURL('image/jpeg', quality);
           if (dataUrl.length <= MAX_PHOTO_DATA_URL_LENGTH) {
@@ -238,13 +379,22 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
   const [photoError, setPhotoError] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
+  const prefersReduced = useReducedMotion();
   const [viewingMember, setViewingMember] = useState<Member | null>(null);
+  const [photoPreviewMember, setPhotoPreviewMember] = useState<Member | null>(null);
+  const [profileTab, setProfileTab] = useState<'overview' | 'history'>('overview');
+  const [copiedProfileId, setCopiedProfileId] = useState(false);
   const [historyList, setHistoryList] = useState<MemberStatusHistory[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
   const [importOpen, setImportOpen] = useState(false);
   const [importRows, setImportRows] = useState<ImportPreviewRow[]>([]);
   const [importing, setImporting] = useState(false);
+  const [importingPhotos, setImportingPhotos] = useState(false);
+  const [importPhotoNote, setImportPhotoNote] = useState<string | null>(null);
+  const batchPhotoInputRef = useRef<HTMLInputElement>(null);
+  const rowPhotoInputRef = useRef<HTMLInputElement>(null);
+  const pendingPhotoRowRef = useRef<number | null>(null);
 
   const [banner, setBanner] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
 
@@ -277,6 +427,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
         return (
           m.fullName.toLowerCase().includes(activeQuery) ||
           m.membershipNumber.toLowerCase().includes(activeQuery) ||
+          formatShortMemberId(m.membershipNumber).toLowerCase().includes(activeQuery) ||
           m.primaryPhone.toLowerCase().includes(activeQuery) ||
           (m.email || '').toLowerCase().includes(activeQuery) ||
           (m.suburb || '').toLowerCase().includes(activeQuery)
@@ -376,6 +527,8 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
 
   const openProfile = async (m: Member) => {
     setViewingMember(m);
+    setProfileTab('overview');
+    setCopiedProfileId(false);
     setLoadingHistory(true);
     try {
       const h = await getMemberStatusHistory(m.id);
@@ -384,6 +537,16 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
       setHistoryList([]);
     } finally {
       setLoadingHistory(false);
+    }
+  };
+
+  const handleCopyProfileId = async (memberId: string) => {
+    try {
+      await navigator.clipboard.writeText(formatShortMemberId(memberId));
+      setCopiedProfileId(true);
+      window.setTimeout(() => setCopiedProfileId(false), 1800);
+    } catch {
+      // Clipboard unavailable
     }
   };
 
@@ -407,7 +570,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
       if (dup) {
         setBanner({
           type: 'error',
-          message: `Duplicate member detected: ${dup.fullName} (${dup.membershipNumber}) already uses phone ${normalized}.`,
+          message: `Duplicate member detected: ${dup.fullName} (${formatShortMemberId(dup.membershipNumber)}) already uses phone ${normalized}.`,
         });
         return;
       }
@@ -426,13 +589,13 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
         );
         setBanner({
           type: 'success',
-          message: `Updated ${form.firstName} ${form.surname} (${editingMember.membershipNumber}).`,
+          message: `Updated ${form.firstName} ${form.surname} (${formatShortMemberId(editingMember.membershipNumber)}).`,
         });
       } else {
         const res = await createMember(form, profile);
         setBanner({
           type: 'success',
-          message: `Registered ${form.firstName} ${form.surname} with Membership No. ${res.membershipNumber}.`,
+          message: `Registered ${form.firstName} ${form.surname} with Member ID ${formatShortMemberId(res.membershipNumber)}.`,
         });
       }
       setFormOpen(false);
@@ -450,7 +613,10 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
     if (!profile) return;
     try {
       await updateMember(m.id, m, { archived: true }, profile, 'Archived from active directory');
-      setBanner({ type: 'info', message: `Archived ${m.fullName} (${m.membershipNumber}).` });
+      setBanner({
+        type: 'info',
+        message: `Archived ${m.fullName} (${formatShortMemberId(m.membershipNumber)}).`,
+      });
       if (viewingMember?.id === m.id) setViewingMember(null);
     } catch (err) {
       setBanner({
@@ -462,28 +628,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
 
   const handleExportExcel = async () => {
     if (!profile) return;
-    const rows = filtered.map((m) => ({
-      'Membership No': m.membershipNumber,
-      Title: m.title || '',
-      'First Name': m.firstName,
-      'Middle Name': m.middleName || '',
-      Surname: m.surname,
-      Gender: m.gender,
-      'Date of Birth': m.dateOfBirth || '',
-      'Marital Status': m.maritalStatus || '',
-      Phone: m.primaryPhone,
-      Email: m.email || '',
-      'GPS Address': m.gpsAddress || '',
-      Suburb: m.suburb || '',
-      'Officer Class': m.officerClass,
-      'Shepherding Group': m.shepherdingGroup || '',
-      Ministry: m.ministry || '',
-      Status: m.membershipStatus,
-      Suspended: m.isSuspended ? 'Yes' : 'No',
-      Schooling: m.isSchooling ? 'Yes' : 'No',
-      'Water Baptised': m.waterBaptised ? 'Yes' : 'No',
-      'Holy Spirit Baptised': m.holySpiritBaptised ? 'Yes' : 'No',
-    }));
+    const rows = filtered.map((m) => buildMemberExportRow(m, false));
     exportToExcel(rows, `cop-zion-members-${todayIsoDate()}.xlsx`, 'Members');
     await logAuditEvent({
       actorUid: profile.uid,
@@ -491,7 +636,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
       actorRole: profile.role,
       action: 'EXPORT_MEMBERS_EXCEL',
       module: 'Members',
-      summary: `Exported ${rows.length} member records to Excel`,
+      summary: `Exported ${rows.length} full member records to Excel`,
     });
   };
 
@@ -523,7 +668,9 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setImportPhotoNote(null);
     const reader = new FileReader();
     reader.onload = (ev) => {
       try {
@@ -534,46 +681,271 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
           members.filter((m) => !m.archived).map((m) => normalizePhone(m.primaryPhone))
         );
 
-        const parsed: ImportPreviewRow[] = json.slice(0, 150).map((row, idx) => {
-          const firstName = String(
-            row['First Name'] ?? row['firstName'] ?? row['first_name'] ?? ''
-          ).trim();
-          const surname = String(
-            row['Surname'] ?? row['Last Name'] ?? row['surname'] ?? row['last_name'] ?? ''
-          ).trim();
-          const rawGender = String(row['Gender'] ?? row['gender'] ?? 'Male').trim();
+        const parsed: ImportPreviewRow[] = json.slice(0, 300).map((row, idx) => {
+          const title = parseImportText(row, ['Title', 'title']);
+          const firstName = parseImportText(row, ['First Name', 'firstName', 'first_name', 'Given Name']);
+          const middleName = parseImportText(row, ['Middle Name', 'middleName', 'middle_name', 'Other Names']);
+          const surname = parseImportText(row, ['Surname', 'Last Name', 'surname', 'last_name', 'Family Name']);
+          const rawGender = parseImportText(row, ['Gender', 'gender', 'Sex']) || 'Male';
           const gender: 'Male' | 'Female' =
             rawGender.toLowerCase().startsWith('f') ? 'Female' : 'Male';
-          const primaryPhone = normalizePhone(
-            String(row['Phone'] ?? row['Primary Phone'] ?? row['phone'] ?? '')
+          const dateOfBirth = parseImportDate(row, ['Date of Birth', 'dateOfBirth', 'date_of_birth', 'DOB', 'dob']);
+          const maritalStatus = matchEnumValue(
+            parseImportText(row, ['Marital Status', 'maritalStatus', 'marital_status']),
+            MARITAL_STATUSES
           );
-          const email = String(row['Email'] ?? row['email'] ?? '').trim();
-          const rawOfficer = String(row['Officer Class'] ?? row['officerClass'] ?? 'Member').trim();
-          const officerClass = OFFICER_CLASSES.includes(rawOfficer as Member['officerClass'])
-            ? (rawOfficer as Member['officerClass'])
-            : 'Member';
-          const shepherdingGroup = String(
-            row['Shepherding Group'] ?? row['shepherdingGroup'] ?? ''
-          ).trim();
-          const dateOfBirth = String(row['Date of Birth'] ?? row['dateOfBirth'] ?? '').trim();
+          const hometown = parseImportText(row, ['Hometown', 'hometown']);
+          const placeOfBirth = parseImportText(row, ['Place of Birth', 'placeOfBirth', 'place_of_birth']);
+          const occupation = parseImportText(row, ['Occupation', 'occupation', 'Profession', 'Job']);
+          const educationLevel = matchEnumValue(
+            parseImportText(row, ['Education Level', 'educationLevel', 'education_level', 'Education']),
+            EDUCATION_LEVELS
+          );
+
+          const primaryPhone = normalizePhone(
+            parseImportText(row, ['Primary Phone', 'Phone', 'primaryPhone', 'primary_phone', 'phone', 'Mobile'])
+          );
+          const alternativePhoneRaw = parseImportText(row, [
+            'Alternative Phone',
+            'Alt Phone',
+            'alternativePhone',
+            'alternative_phone',
+          ]);
+          const alternativePhone = alternativePhoneRaw ? normalizePhone(alternativePhoneRaw) : '';
+          const email = parseImportText(row, ['Email', 'Email Address', 'email']);
+          const gpsAddress = parseImportText(row, [
+            'GPS Address',
+            'GhanaPost GPS Address',
+            'GhanaPost GPS',
+            'gpsAddress',
+            'gps_address',
+          ]);
+          const houseNumber = parseImportText(row, ['House Number', 'House No', 'houseNumber', 'house_number']);
+          const streetName = parseImportText(row, ['Street Name', 'Street', 'streetName', 'street_name']);
+          const suburb = parseImportText(row, ['Suburb', 'Suburb / Area', 'Area', 'suburb']);
+          const residentialAddress = parseImportText(row, [
+            'Residential Address',
+            'Address',
+            'residentialAddress',
+            'residential_address',
+          ]);
+
+          const emergencyContactName = parseImportText(row, [
+            'Emergency Contact Name',
+            'Emergency Name',
+            'emergencyContactName',
+            'emergency_contact_name',
+          ]);
+          const emergencyPhoneRaw = parseImportText(row, [
+            'Emergency Contact Phone',
+            'Emergency Phone',
+            'emergencyContactPhone',
+            'emergency_contact_phone',
+          ]);
+          const emergencyContactPhone = emergencyPhoneRaw ? normalizePhone(emergencyPhoneRaw) : '';
+          const emergencyContactRelationship = parseImportText(row, [
+            'Emergency Contact Relationship',
+            'Emergency Relationship',
+            'emergencyContactRelationship',
+            'emergency_contact_relationship',
+          ]);
+
+          const rawOfficer = parseImportText(row, ['Officer Class', 'officerClass', 'officer_class']) || 'Member';
+          const officerClass = matchEnumValue(rawOfficer, OFFICER_CLASSES) || 'Member';
+          const shepherdingGroup = parseImportText(row, [
+            'Shepherding Group',
+            'Cell Group',
+            'shepherdingGroup',
+            'shepherding_group',
+          ]);
+          const ministry =
+            parseImportText(row, ['Ministry', 'Ministry Department', 'ministry']) || 'General Assembly';
+          const membershipClassCompleted = parseImportBool(
+            row,
+            ['Membership Class Completed', 'Membership Class', 'membershipClassCompleted', 'membership_class_completed'],
+            false
+          );
+          const onboardingComplete = parseImportBool(
+            row,
+            ['Onboarding Complete', 'onboardingComplete', 'onboarding_complete'],
+            true
+          );
+
+          const waterBaptismDate = parseImportDate(row, [
+            'Water Baptism Date',
+            'waterBaptismDate',
+            'water_baptism_date',
+          ]);
+          const baptismMinister = parseImportText(row, [
+            'Baptism Minister',
+            'Officiating Minister',
+            'baptismMinister',
+            'baptism_minister',
+          ]);
+          const baptismDistrict = parseImportText(row, [
+            'Baptism District',
+            'baptismDistrict',
+            'baptism_district',
+          ]);
+          const waterBaptised =
+            parseImportBool(row, ['Water Baptised', 'waterBaptised', 'water_baptised'], false) ||
+            Boolean(waterBaptismDate || baptismMinister);
+
+          const holySpiritBaptismDate = parseImportDate(row, [
+            'Holy Spirit Baptism Date',
+            'holySpiritBaptismDate',
+            'holy_spirit_baptism_date',
+          ]);
+          const holySpiritBaptised =
+            parseImportBool(
+              row,
+              ['Holy Spirit Baptised', 'holySpiritBaptised', 'holy_spirit_baptised'],
+              false
+            ) || Boolean(holySpiritBaptismDate);
+
+          const rawStatus =
+            parseImportText(row, ['Status', 'Membership Status', 'membershipStatus', 'membership_status']) ||
+            'Active';
+          const membershipStatus = matchEnumValue(rawStatus, MEMBERSHIP_STATUSES) || 'Active';
+
+          const suspensionDate = parseImportDate(row, ['Suspension Date', 'suspensionDate', 'suspension_date']);
+          const suspensionReason = parseImportText(row, [
+            'Suspension Reason',
+            'suspensionReason',
+            'suspension_reason',
+          ]);
+          const suspensionEndDate = parseImportDate(row, [
+            'Suspension End Date',
+            'suspensionEndDate',
+            'suspension_end_date',
+          ]);
+          const isSuspended =
+            parseImportBool(row, ['Suspended', 'Is Suspended', 'isSuspended', 'is_suspended'], false) ||
+            Boolean(suspensionDate || suspensionReason);
+
+          const transferDistrict = parseImportText(row, [
+            'Transfer District',
+            'transferDistrict',
+            'transfer_district',
+          ]);
+          const transferDate = parseImportDate(row, ['Transfer Date', 'transferDate', 'transfer_date']);
+          const transferReason = parseImportText(row, ['Transfer Reason', 'transferReason', 'transfer_reason']);
+
+          const travelDate = parseImportDate(row, ['Travel Date', 'travelDate', 'travel_date']);
+          const travelDestination = parseImportText(row, [
+            'Travel Destination',
+            'travelDestination',
+            'travel_destination',
+          ]);
+          const travelReason = parseImportText(row, ['Travel Reason', 'travelReason', 'travel_reason']);
+
+          const schoolName = parseImportText(row, ['School Name', 'Institution', 'schoolName', 'school_name']);
+          const schoolProgramme = parseImportText(row, [
+            'School Programme',
+            'Programme',
+            'Course',
+            'schoolProgramme',
+            'school_programme',
+          ]);
+          const schoolStartDate = parseImportDate(row, [
+            'School Start Date',
+            'schoolStartDate',
+            'school_start_date',
+          ]);
+          const schoolExpectedGraduation = parseImportDate(row, [
+            'School Expected Graduation',
+            'Expected Graduation',
+            'schoolExpectedGraduation',
+            'school_expected_graduation',
+          ]);
+          const schoolNotes = parseImportText(row, ['School Notes', 'schoolNotes', 'school_notes']);
+          const isSchooling =
+            parseImportBool(row, ['Schooling', 'Is Schooling', 'isSchooling', 'is_schooling'], false) ||
+            Boolean(schoolName || schoolProgramme);
+
+          const notes = parseImportText(row, ['Notes', 'Officer Notes', 'notes']);
+
+          const rawPhoto = parseImportText(row, [
+            'Photo URL',
+            'Photo',
+            'Profile Photo',
+            'Profile Picture',
+            'Image URL',
+            'Avatar',
+            'photoUrl',
+            'photo_url',
+          ]);
+
+          const isDirectPhotoUrl =
+            rawPhoto.startsWith('https://') ||
+            rawPhoto.startsWith('http://') ||
+            rawPhoto.startsWith('data:image/');
 
           const errors: string[] = [];
           if (!firstName) errors.push('Missing First Name');
           if (!surname) errors.push('Missing Surname');
           if (primaryPhone.length < 5) errors.push('Invalid Phone');
+          if (isDirectPhotoUrl && rawPhoto.length > 250000) {
+            errors.push('Photo URL too large');
+          }
           const isDuplicate = Boolean(primaryPhone && existingPhones.has(primaryPhone));
           if (isDuplicate) errors.push('Duplicate Phone in Directory');
 
           return {
             rowIndex: idx + 2,
+            title,
             firstName,
+            middleName,
             surname,
             gender,
+            dateOfBirth,
+            maritalStatus,
+            hometown,
+            placeOfBirth,
+            occupation,
+            educationLevel,
             primaryPhone,
+            alternativePhone,
             email,
+            gpsAddress,
+            houseNumber,
+            streetName,
+            suburb,
+            residentialAddress,
+            emergencyContactName,
+            emergencyContactPhone,
+            emergencyContactRelationship,
             officerClass,
             shepherdingGroup,
-            dateOfBirth,
+            ministry,
+            membershipClassCompleted,
+            onboardingComplete,
+            waterBaptised,
+            waterBaptismDate,
+            baptismMinister,
+            baptismDistrict,
+            holySpiritBaptised,
+            holySpiritBaptismDate,
+            membershipStatus,
+            isSuspended,
+            suspensionDate,
+            suspensionReason,
+            suspensionEndDate,
+            transferDistrict,
+            transferDate,
+            transferReason,
+            travelDate,
+            travelDestination,
+            travelReason,
+            isSchooling,
+            schoolName,
+            schoolProgramme,
+            schoolStartDate,
+            schoolExpectedGraduation,
+            schoolNotes,
+            notes,
+            photoUrl: isDirectPhotoUrl && rawPhoto.length <= 250000 ? rawPhoto : '',
+            photoRef: !isDirectPhotoUrl ? rawPhoto : '',
             errors,
             isDuplicate,
           };
@@ -586,37 +958,226 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
     reader.readAsBinaryString(file);
   };
 
+  const handleDownloadImportTemplate = () => {
+    exportToExcel(
+      [
+        {
+          Title: 'Brother',
+          'First Name': 'Kwame',
+          'Middle Name': 'Kofi',
+          Surname: 'Mensah',
+          Gender: 'Male',
+          'Date of Birth': '1992-05-14',
+          'Marital Status': 'Married',
+          Hometown: 'Kumasi',
+          'Place of Birth': 'Accra',
+          Occupation: 'Civil Engineer',
+          'Education Level': 'Tertiary',
+          'Primary Phone': '0244123456',
+          'Alternative Phone': '0509876543',
+          Email: 'kwame.mensah@example.com',
+          'GPS Address': 'GA-123-4567',
+          'House Number': 'H/No. 14',
+          'Street Name': 'Zion Link',
+          Suburb: 'Madina',
+          'Residential Address': 'H/No. 14 Zion Link, Madina',
+          'Emergency Contact Name': 'Abena Mensah',
+          'Emergency Contact Phone': '0244765432',
+          'Emergency Contact Relationship': 'Spouse',
+          'Officer Class': 'Member',
+          'Shepherding Group': groups[0] || 'Cell 1 — Zion Central',
+          Ministry: ministries[0] || 'General Assembly',
+          'Membership Class Completed': 'Yes',
+          'Onboarding Complete': 'Yes',
+          'Water Baptised': 'Yes',
+          'Water Baptism Date': '2018-08-19',
+          'Baptism Minister': 'Pastor Daniel Owusu',
+          'Baptism District': 'Madina District',
+          'Holy Spirit Baptised': 'Yes',
+          'Holy Spirit Baptism Date': '2019-04-21',
+          Status: 'Active',
+          Suspended: 'No',
+          'Suspension Date': '',
+          'Suspension Reason': '',
+          'Suspension End Date': '',
+          'Transfer District': '',
+          'Transfer Date': '',
+          'Transfer Reason': '',
+          'Travel Date': '',
+          'Travel Destination': '',
+          'Travel Reason': '',
+          Schooling: 'No',
+          'School Name': '',
+          'School Programme': '',
+          'School Start Date': '',
+          'School Expected Graduation': '',
+          'School Notes': '',
+          Notes: 'Sample full-detail import row',
+          'Photo URL': 'kwame_mensah.jpg',
+        },
+      ],
+      'cop-zion-members-import-template.xlsx',
+      'Members Template'
+    );
+  };
+
+  const handleRowPhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetRow = pendingPhotoRowRef.current;
+    e.target.value = '';
+    pendingPhotoRowRef.current = null;
+    if (!file || targetRow === null) return;
+
+    setImportingPhotos(true);
+    setImportPhotoNote(null);
+    try {
+      const compressed = await compressProfileImage(file);
+      setImportRows((prev) =>
+        prev.map((row) => (row.rowIndex === targetRow ? { ...row, photoUrl: compressed } : row))
+      );
+    } catch (err) {
+      setImportPhotoNote(err instanceof Error ? err.message : 'Unable to attach profile photo.');
+    } finally {
+      setImportingPhotos(false);
+    }
+  };
+
+  const handleBatchImportPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0 || importRows.length === 0) return;
+
+    setImportingPhotos(true);
+    setImportPhotoNote(null);
+    try {
+      const updatesByRow = new Map<number, string>();
+      let unmatched = 0;
+
+      for (const file of files) {
+        const fileKey = normalizePhotoMatchKey(file.name);
+        if (!fileKey) {
+          unmatched += 1;
+          continue;
+        }
+
+        const matchedRows = importRows.filter((r) => {
+          const refKey = r.photoRef ? normalizePhotoMatchKey(r.photoRef) : '';
+          const nameKey = normalizePhotoMatchKey(`${r.firstName} ${r.surname}`);
+          const phoneKey = normalizePhotoMatchKey(r.primaryPhone);
+          return (
+            (refKey && refKey === fileKey) ||
+            (nameKey && nameKey === fileKey) ||
+            (phoneKey && phoneKey === fileKey)
+          );
+        });
+
+        if (matchedRows.length === 0) {
+          unmatched += 1;
+          continue;
+        }
+
+        const compressed = await compressProfileImage(file);
+        for (const match of matchedRows) {
+          updatesByRow.set(match.rowIndex, compressed);
+        }
+      }
+
+      if (updatesByRow.size > 0) {
+        setImportRows((prev) =>
+          prev.map((row) => {
+            const matchedPhoto = updatesByRow.get(row.rowIndex);
+            return matchedPhoto ? { ...row, photoUrl: matchedPhoto } : row;
+          })
+        );
+      }
+
+      setImportPhotoNote(
+        updatesByRow.size > 0
+          ? `Attached ${updatesByRow.size} profile photo${updatesByRow.size === 1 ? '' : 's'} automatically${
+              unmatched > 0 ? ` (${unmatched} file${unmatched === 1 ? '' : 's'} did not match a row)` : '.'
+            }`
+          : 'No filenames matched imported rows. Name photos by Photo column value, full name (e.g. kwame_mensah.jpg), or phone, or attach per row below.'
+      );
+    } catch (err) {
+      setImportPhotoNote(err instanceof Error ? err.message : 'Unable to process selected photos.');
+    } finally {
+      setImportingPhotos(false);
+    }
+  };
+
   const handleConfirmImport = async () => {
     if (!profile) return;
     const validRows = importRows.filter((r) => r.errors.length === 0 && !r.isDuplicate);
     if (validRows.length === 0) return;
     setImporting(true);
     try {
+      let withPhotoCount = 0;
       for (const r of validRows) {
+        if (r.photoUrl) withPhotoCount += 1;
         await createMember(
           {
+            title: r.title || undefined,
             firstName: r.firstName,
+            middleName: r.middleName || undefined,
             surname: r.surname,
             gender: r.gender,
+            dateOfBirth: r.dateOfBirth || undefined,
+            maritalStatus: r.maritalStatus,
+            hometown: r.hometown || undefined,
+            placeOfBirth: r.placeOfBirth || undefined,
+            occupation: r.occupation || undefined,
+            educationLevel: r.educationLevel,
             primaryPhone: r.primaryPhone,
+            alternativePhone: r.alternativePhone || undefined,
             email: r.email || undefined,
+            gpsAddress: r.gpsAddress || undefined,
+            houseNumber: r.houseNumber || undefined,
+            streetName: r.streetName || undefined,
+            suburb: r.suburb || undefined,
+            residentialAddress: r.residentialAddress || undefined,
+            emergencyContactName: r.emergencyContactName || undefined,
+            emergencyContactPhone: r.emergencyContactPhone || undefined,
+            emergencyContactRelationship: r.emergencyContactRelationship || undefined,
             officerClass: r.officerClass,
             shepherdingGroup: r.shepherdingGroup || undefined,
-            dateOfBirth: r.dateOfBirth || undefined,
-            membershipStatus: 'Active',
-            waterBaptised: false,
-            holySpiritBaptised: false,
-            isSuspended: false,
-            isSchooling: false,
+            ministry: r.ministry || 'General Assembly',
+            membershipClassCompleted: r.membershipClassCompleted,
+            onboardingComplete: r.onboardingComplete,
+            waterBaptised: r.waterBaptised,
+            waterBaptismDate: r.waterBaptismDate || undefined,
+            baptismMinister: r.baptismMinister || undefined,
+            baptismDistrict: r.baptismDistrict || undefined,
+            holySpiritBaptised: r.holySpiritBaptised,
+            holySpiritBaptismDate: r.holySpiritBaptismDate || undefined,
+            membershipStatus: r.membershipStatus,
+            isSuspended: r.isSuspended,
+            suspensionDate: r.suspensionDate || undefined,
+            suspensionReason: r.suspensionReason || undefined,
+            suspensionEndDate: r.suspensionEndDate || undefined,
+            transferDistrict: r.transferDistrict || undefined,
+            transferDate: r.transferDate || undefined,
+            transferReason: r.transferReason || undefined,
+            travelDate: r.travelDate || undefined,
+            travelDestination: r.travelDestination || undefined,
+            travelReason: r.travelReason || undefined,
+            isSchooling: r.isSchooling,
+            schoolName: r.schoolName || undefined,
+            schoolProgramme: r.schoolProgramme || undefined,
+            schoolStartDate: r.schoolStartDate || undefined,
+            schoolExpectedGraduation: r.schoolExpectedGraduation || undefined,
+            schoolNotes: r.schoolNotes || undefined,
+            notes: r.notes || undefined,
+            photoUrl: r.photoUrl || undefined,
           },
           profile
         );
       }
       setBanner({
         type: 'success',
-        message: `Imported ${validRows.length} validated member records into the database. ${importRows.length - validRows.length} invalid or duplicate rows were skipped.`,
+        message: `Imported ${validRows.length} validated member records (${withPhotoCount} with profile photo). ${importRows.length - validRows.length} invalid or duplicate rows were skipped.`,
       });
       setImportRows([]);
+      setImportPhotoNote(null);
       setImportOpen(false);
     } catch (err) {
       setBanner({
@@ -655,6 +1216,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                 type="button"
                 onClick={() => {
                   setImportRows([]);
+                  setImportPhotoNote(null);
                   setImportOpen(true);
                 }}
                 className={secondaryBtnClass}
@@ -872,25 +1434,33 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                   <div className="p-4 flex-1 flex flex-col gap-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        {m.photoUrl ? (
-                          <img
-                            src={m.photoUrl}
-                            alt={m.fullName}
-                            className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0 shadow-xs"
-                          />
-                        ) : (
-                          <div
-                            className={`w-11 h-11 rounded-lg border flex items-center justify-center text-xs font-bold shrink-0 ${avatarTone}`}
-                          >
-                            {initials}
-                          </div>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setPhotoPreviewMember(m)}
+                          aria-label={`View wide photo for ${m.fullName}`}
+                          title="Click to view wide photo"
+                          className="group relative shrink-0 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-zoom-in"
+                        >
+                          {m.photoUrl ? (
+                            <img
+                              src={m.photoUrl}
+                              alt={m.fullName}
+                              className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shadow-xs group-hover:brightness-95 transition-all"
+                            />
+                          ) : (
+                            <div
+                              className={`w-11 h-11 rounded-lg border flex items-center justify-center text-xs font-bold transition-transform group-hover:scale-[1.03] ${avatarTone}`}
+                            >
+                              {initials}
+                            </div>
+                          )}
+                        </button>
                         <div className="min-w-0">
                           <h3 className="text-sm font-semibold text-slate-950 dark:text-slate-100 truncate">
                             {m.fullName}
                           </h3>
-                          <p className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
-                            {m.membershipNumber}
+                          <p className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
+                            {formatShortMemberId(m.membershipNumber)}
                           </p>
                         </div>
                       </div>
@@ -1028,22 +1598,30 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                   const initials = `${(m.firstName || m.fullName || 'M')[0] ?? 'M'}${(m.surname || '')[0] ?? ''}`.toUpperCase();
                   return (
                     <tr key={m.id} className="hover:bg-blue-50/35 dark:hover:bg-blue-950/25 transition-colors">
-                      <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                        {m.membershipNumber}
+                      <td className="py-3 px-4 font-mono tabular-nums text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                        {formatShortMemberId(m.membershipNumber)}
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2.5">
-                          {m.photoUrl ? (
-                            <img
-                              src={m.photoUrl}
-                              alt={m.fullName}
-                              className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                            />
-                          ) : (
-                            <div className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center text-[11px] font-bold shrink-0">
-                              {initials}
-                            </div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setPhotoPreviewMember(m)}
+                            aria-label={`View wide photo for ${m.fullName}`}
+                            title="Click to view wide photo"
+                            className="shrink-0 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-zoom-in"
+                          >
+                            {m.photoUrl ? (
+                              <img
+                                src={m.photoUrl}
+                                alt={m.fullName}
+                                className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 hover:brightness-95 transition-all"
+                              />
+                            ) : (
+                              <div className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center text-[11px] font-bold">
+                                {initials}
+                              </div>
+                            )}
+                          </button>
                           <div className="min-w-0">
                             <div className="font-medium text-slate-950 dark:text-slate-100">{m.fullName}</div>
                             <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -1182,151 +1760,543 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
         title={viewingMember?.fullName || 'Member Profile'}
         subtitle={
           viewingMember
-            ? `${viewingMember.membershipNumber} · ${viewingMember.officerClass} · ${viewingMember.membershipStatus}`
+            ? `Member ID ${formatShortMemberId(viewingMember.membershipNumber)} · ${viewingMember.officerClass} · ${viewingMember.membershipStatus}`
             : undefined
         }
-        maxWidth="max-w-3xl"
+        maxWidth="max-w-4xl"
       >
-        {viewingMember && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-              <div className="flex items-center gap-4 min-w-0">
-                {viewingMember.photoUrl ? (
-                  <img
-                    src={viewingMember.photoUrl}
-                    alt={viewingMember.fullName}
-                    className="w-20 h-20 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shadow-xs shrink-0"
-                  />
-                ) : (
-                  <div className="w-20 h-20 rounded-xl border border-slate-200 dark:border-slate-700 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 flex items-center justify-center text-xl font-bold shrink-0">
-                    {`${(viewingMember.firstName || viewingMember.fullName || 'M')[0] ?? 'M'}${(viewingMember.surname || '')[0] ?? ''}`.toUpperCase()}
+        {viewingMember && (() => {
+          const shortId = formatShortMemberId(viewingMember.membershipNumber);
+          const age = calculateAge(viewingMember.dateOfBirth);
+          const initials = `${(viewingMember.firstName || viewingMember.fullName || 'M')[0] ?? 'M'}${(viewingMember.surname || '')[0] ?? ''}`.toUpperCase();
+          const statusTone: 'positive' | 'warning' | 'danger' | 'info' | 'neutral' =
+            viewingMember.membershipStatus === 'Active' || viewingMember.membershipStatus === 'Transferred In'
+              ? 'positive'
+              : viewingMember.membershipStatus === 'Traveled' || viewingMember.membershipStatus === 'Old Age'
+                ? 'info'
+                : viewingMember.membershipStatus === 'Inactive' || viewingMember.membershipStatus === 'Transferred Out'
+                  ? 'warning'
+                  : viewingMember.membershipStatus === 'Deceased'
+                    ? 'danger'
+                    : 'neutral';
+
+          return (
+            <div id="printable-profile-sheet" className="print-sheet space-y-5">
+              {/* Print-only Official Document Header */}
+              <div className="hidden print:flex items-center justify-between gap-4 pb-3 border-b-2 border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-[#0e2a5c] p-1.5 flex items-center justify-center shrink-0">
+                    <img
+                      src={SYSTEM_LOGO_URL}
+                      alt="The Church of Pentecost logo"
+                      className="w-full h-full object-contain"
+                    />
                   </div>
-                )}
-                <div className="min-w-0">
-                  <div className="text-base font-semibold text-slate-950 dark:text-slate-100 truncate">
-                    {viewingMember.fullName}
-                  </div>
-                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5">
-                    {viewingMember.membershipNumber}
-                  </div>
-                  <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                    {viewingMember.officerClass} · {viewingMember.membershipStatus}
+                  <div>
+                    <div className="text-sm font-bold text-slate-950">
+                      {settings?.churchName || 'The Church of Pentecost — Zion Assembly'}
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      Member Profile Dossier · ID {shortId}
+                    </div>
                   </div>
                 </div>
+                <div className="text-right text-xs text-slate-600">
+                  <div>Printed: {todayIsoDate()}</div>
+                  <div className="font-semibold text-slate-900">{viewingMember.membershipStatus}</div>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2 no-print shrink-0">
-                <button type="button" onClick={() => window.print()} className={secondaryBtnClass}>
-                  <Printer className="w-4 h-4" />
-                  Print Profile
-                </button>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = viewingMember;
-                      setViewingMember(null);
-                      openEdit(target);
-                    }}
-                    className={primaryBtnClass}
-                  >
-                    Edit Record
-                  </button>
-                )}
-              </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">Gender &amp; DOB</span>
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                  {viewingMember.gender} · {viewingMember.dateOfBirth || 'Not recorded'}
-                </span>
-              </div>
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">Marital &amp; Education</span>
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                  {viewingMember.maritalStatus || '—'} · {viewingMember.educationLevel || '—'}
-                </span>
-              </div>
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">Primary Phone / Email</span>
-                <span className="font-mono text-slate-900 dark:text-slate-100">{viewingMember.primaryPhone}</span>
-                {viewingMember.email && (
-                  <span className="text-slate-600 dark:text-slate-300 block text-xs">{viewingMember.email}</span>
-                )}
-              </div>
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">Address &amp; GPS</span>
-                <span className="text-slate-900 dark:text-slate-100">
-                  {[viewingMember.residentialAddress, viewingMember.suburb, viewingMember.gpsAddress]
-                    .filter(Boolean)
-                    .join(' · ') || '—'}
-                </span>
-              </div>
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">Shepherding Group / Ministry</span>
-                <span className="text-slate-900 dark:text-slate-100">
-                  {viewingMember.shepherdingGroup || 'Unassigned'} ·{' '}
-                  {viewingMember.ministry || 'General Assembly'}
-                </span>
-              </div>
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">Emergency Contact</span>
-                <span className="text-slate-900 dark:text-slate-100">
-                  {viewingMember.emergencyContactName
-                    ? `${viewingMember.emergencyContactName} (${viewingMember.emergencyContactRelationship || 'Contact'}) — ${viewingMember.emergencyContactPhone || ''}`
-                    : 'Not recorded'}
-                </span>
-              </div>
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">Water &amp; Holy Spirit Baptism</span>
-                <span className="text-slate-900 dark:text-slate-100">
-                  Water: {viewingMember.waterBaptised ? `Yes (${viewingMember.waterBaptismDate || 'date n/a'})` : 'No'} ·
-                  Holy Spirit: {viewingMember.holySpiritBaptised ? 'Yes' : 'No'}
-                </span>
-              </div>
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">Contextual Flags</span>
-                <span className="text-slate-900 dark:text-slate-100">
-                  Suspended: {viewingMember.isSuspended ? 'Yes' : 'No'} · Schooling:{' '}
-                  {viewingMember.isSchooling
-                    ? `Yes (${viewingMember.schoolName || 'School'})`
-                    : 'No'}
-                </span>
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
-              <h3 className="text-sm font-semibold text-slate-950 dark:text-slate-100 mb-3">
-                Lifecycle &amp; Status Change History
-              </h3>
-              {loadingHistory ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400">Loading history...</p>
-              ) : historyList.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400">No lifecycle changes logged yet.</p>
-              ) : (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                  {historyList.map((h) => (
-                    <div key={h.id} className="py-2 flex items-start justify-between gap-4">
-                      <div>
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">{h.changeType}:</span>{' '}
-                        <span className="text-slate-700 dark:text-slate-300">
-                          {h.previousValue ? `${h.previousValue} → ` : ''}
-                          {h.newValue}
+              {/* Executive Navy Profile Banner + 4-Column Hairline Identity Strip */}
+              <div className="surface-card overflow-hidden">
+                <div className="bg-gradient-to-r from-[#091830] via-[#0e2650] to-[#133369] px-5 py-5 sm:px-6 text-white relative overflow-hidden">
+                  <div
+                    className="pointer-events-none absolute -top-20 -right-20 w-64 h-64 rounded-full bg-sky-400/15 blur-3xl"
+                    aria-hidden="true"
+                  />
+                  <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-4 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setPhotoPreviewMember(viewingMember)}
+                        aria-label={`View wide photo for ${viewingMember.fullName}`}
+                        title="Click to view wide photo"
+                        className="group relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden ring-2 ring-white/25 hover:ring-sky-300/75 shrink-0 shadow-md transition-all cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-sky-300"
+                      >
+                        {viewingMember.photoUrl ? (
+                          <img
+                            src={viewingMember.photoUrl}
+                            alt={viewingMember.fullName}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                          />
+                        ) : (
+                          <div className="w-full h-full bg-white/12 text-white flex items-center justify-center text-xl font-bold">
+                            {initials}
+                          </div>
+                        )}
+                        <span className="absolute bottom-1 right-1 w-6 h-6 rounded-lg bg-slate-950/75 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity no-print">
+                          <Expand className="w-3.5 h-3.5" />
                         </span>
-                        {h.reason && <div className="text-slate-500 dark:text-slate-400 mt-0.5">{h.reason}</div>}
-                      </div>
-                      <div className="text-right text-slate-500 dark:text-slate-400 shrink-0">
-                        <div>{h.effectiveDate}</div>
-                        <div>{h.recordedByName || 'Officer'}</div>
+                      </button>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-blue-200 uppercase tracking-wider">
+                          <Award className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          <span>{viewingMember.officerClass}</span>
+                          <span className="text-white/35">·</span>
+                          <span className="font-mono tabular-nums tracking-normal text-sky-200">
+                            ID {shortId}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyProfileId(viewingMember.membershipNumber)}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[11px] font-medium normal-case tracking-normal text-white/90 transition-colors cursor-pointer no-print"
+                          >
+                            {copiedProfileId ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-300" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <h3 className="mt-1 text-xl sm:text-2xl font-bold tracking-tight text-white truncate">
+                          {viewingMember.fullName}
+                        </h3>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-blue-100/85">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Church className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                            {viewingMember.ministry || 'General Assembly'}
+                          </span>
+                          {viewingMember.suburb && (
+                            <span className="inline-flex items-center gap-1.5">
+                              <MapPin className="w-3.5 h-3.5 text-blue-300 shrink-0" />
+                              {viewingMember.suburb}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  ))}
+
+                    <div className="flex flex-wrap items-center gap-2 no-print shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => triggerProfilePrint(() => setProfileTab('overview'))}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-white/12 hover:bg-white/20 text-white border border-white/20 transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        Print Details
+                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = viewingMember;
+                            setViewingMember(null);
+                            openEdit(target);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-white text-[#0e2a5c] hover:bg-blue-50 transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit Record
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              )}
+
+                {/* 4-Column Hairline Key Summary Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800 bg-white dark:bg-[#0f172a]">
+                  <div className="px-4 py-3">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Member ID
+                    </div>
+                    <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-blue-700 dark:text-sky-400">
+                      {shortId}
+                    </div>
+                  </div>
+                  <div className="px-4 py-3">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Primary Phone
+                    </div>
+                    <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-slate-950 dark:text-slate-100">
+                      {viewingMember.primaryPhone || '—'}
+                    </div>
+                  </div>
+                  <div className="px-4 py-3">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Shepherding Group
+                    </div>
+                    <div className="mt-0.5 text-sm font-semibold text-slate-950 dark:text-slate-100 truncate">
+                      {viewingMember.shepherdingGroup || 'Unassigned'}
+                    </div>
+                  </div>
+                  <div className="px-4 py-3 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Standing
+                      </div>
+                      <div className="mt-0.5">
+                        <StatusText label={viewingMember.membershipStatus} tone={statusTone} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Segmented Modal Tabs */}
+              <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+                <div
+                  role="tablist"
+                  aria-label="Member profile tabs"
+                  className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 rounded-xl"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={profileTab === 'overview'}
+                    onClick={() => setProfileTab('overview')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      profileTab === 'overview'
+                        ? 'bg-[#0e2a5c] dark:bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                    }`}
+                  >
+                    <User className="w-3.5 h-3.5" />
+                    Profile Overview
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={profileTab === 'history'}
+                    onClick={() => setProfileTab('history')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      profileTab === 'history'
+                        ? 'bg-[#0e2a5c] dark:bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                    }`}
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    Lifecycle History ({historyList.length})
+                  </button>
+                </div>
+
+                {(viewingMember.isSuspended || viewingMember.isSchooling) && (
+                  <div className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                    {[
+                      viewingMember.isSuspended ? 'Active Suspension Flag' : null,
+                      viewingMember.isSchooling ? 'Currently Schooling' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                )}
+              </div>
+
+              <AnimatePresence mode="wait">
+                {profileTab === 'overview' ? (
+                  <motion.div
+                    key="overview"
+                    initial={prefersReduced ? false : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16 }}
+                    className="grid grid-cols-1 md:grid-cols-2 gap-4"
+                  >
+                    {/* Identity & Demographics */}
+                    <section className="surface-card overflow-hidden">
+                      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
+                        <User className="w-4 h-4 text-blue-700 dark:text-sky-400 shrink-0" />
+                        <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
+                          Identity &amp; Demographics
+                        </h4>
+                      </div>
+                      <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Gender &amp; Age</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 text-right tabular-nums">
+                            {viewingMember.gender}
+                            {age !== null ? ` · ${age} yrs` : ''}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Date of Birth</span>
+                          <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                            {viewingMember.dateOfBirth || '—'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Marital Status</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {viewingMember.maritalStatus || '—'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Occupation &amp; Edu</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                            {[viewingMember.occupation, viewingMember.educationLevel]
+                              .filter(Boolean)
+                              .join(' · ') || '—'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Hometown</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                            {viewingMember.hometown || '—'}
+                          </span>
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Contact & Residence */}
+                    <section className="surface-card overflow-hidden">
+                      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
+                        <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                        <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
+                          Contact &amp; Residence
+                        </h4>
+                      </div>
+                      <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Primary Phone</span>
+                          <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                            {viewingMember.primaryPhone || '—'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Alt. Phone</span>
+                          <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                            {viewingMember.alternativePhone || '—'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Email</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 text-right break-all">
+                            {viewingMember.email || '—'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">GhanaPost GPS</span>
+                          <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                            {viewingMember.gpsAddress || '—'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Address / Suburb</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                            {[
+                              viewingMember.houseNumber,
+                              viewingMember.residentialAddress,
+                              viewingMember.suburb,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || '—'}
+                          </span>
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Church Standing & Baptism */}
+                    <section className="surface-card overflow-hidden">
+                      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
+                        <Droplets className="w-4 h-4 text-indigo-700 dark:text-indigo-400 shrink-0" />
+                        <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
+                          Church &amp; Spiritual Milestones
+                        </h4>
+                      </div>
+                      <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Water Baptism</span>
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                            {viewingMember.waterBaptised ? (
+                              <>
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                <span className="tabular-nums">
+                                  Baptised {viewingMember.waterBaptismDate ? `(${viewingMember.waterBaptismDate})` : ''}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <XCircle className="w-3.5 h-3.5 text-slate-400" />
+                                <span>Not Recorded</span>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Holy Spirit Baptism</span>
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                            {viewingMember.holySpiritBaptised ? (
+                              <>
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                <span className="tabular-nums">
+                                  Baptised{' '}
+                                  {viewingMember.holySpiritBaptismDate
+                                    ? `(${viewingMember.holySpiritBaptismDate})`
+                                    : ''}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <XCircle className="w-3.5 h-3.5 text-slate-400" />
+                                <span>Not Recorded</span>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Shepherding Group</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {viewingMember.shepherdingGroup || 'Unassigned'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Ministry</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {viewingMember.ministry || 'General Assembly'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Membership Class</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {viewingMember.membershipClassCompleted ? 'Completed' : 'Pending'}
+                          </span>
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Care, Schooling & Emergency */}
+                    <section className="surface-card overflow-hidden">
+                      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5">
+                        {viewingMember.isSchooling ? (
+                          <GraduationCap className="w-4 h-4 text-sky-700 dark:text-sky-400 shrink-0" />
+                        ) : (
+                          <HeartHandshake className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                        )}
+                        <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
+                          Emergency Care &amp; Context
+                        </h4>
+                      </div>
+                      <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Emergency Contact</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                            {viewingMember.emergencyContactName
+                              ? `${viewingMember.emergencyContactName} (${viewingMember.emergencyContactRelationship || 'Contact'})`
+                              : 'Not recorded'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Emergency Phone</span>
+                          <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                            {viewingMember.emergencyContactPhone || '—'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Schooling Status</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                            {viewingMember.isSchooling
+                              ? `${viewingMember.schoolName || 'Schooling'}${
+                                  viewingMember.schoolProgramme ? ` · ${viewingMember.schoolProgramme}` : ''
+                                }`
+                              : 'Not schooling'}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Discipline / Travel</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                            {viewingMember.isSuspended
+                              ? `Suspended${viewingMember.suspensionReason ? ` (${viewingMember.suspensionReason})` : ''}`
+                              : viewingMember.travelDestination
+                                ? `Traveled: ${viewingMember.travelDestination}`
+                                : 'Clear standing'}
+                          </span>
+                        </div>
+                        {viewingMember.notes && (
+                          <div className="py-2.5">
+                            <span className="text-slate-500 dark:text-slate-400 block mb-1">
+                              Officer Notes
+                            </span>
+                            <p className="text-slate-800 dark:text-slate-200 leading-relaxed">
+                              {viewingMember.notes}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="history"
+                    initial={prefersReduced ? false : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16 }}
+                    className="surface-card overflow-hidden"
+                  >
+                    <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <History className="w-4 h-4 text-blue-700 dark:text-sky-400 shrink-0" />
+                        <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
+                          Lifecycle &amp; Status Change History
+                        </h4>
+                      </div>
+                      <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        {historyList.length} event{historyList.length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+
+                    <div className="p-5">
+                      {loadingHistory ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
+                          Loading lifecycle history...
+                        </p>
+                      ) : historyList.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
+                          No lifecycle changes logged yet for this member.
+                        </p>
+                      ) : (
+                        <div className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                          {historyList.map((h) => (
+                            <div
+                              key={h.id}
+                              className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                                  {h.changeType}
+                                  <span className="font-normal text-slate-600 dark:text-slate-300 ml-1.5">
+                                    {h.previousValue ? `${h.previousValue} → ` : ''}
+                                    {h.newValue}
+                                  </span>
+                                </div>
+                                {h.reason && (
+                                  <div className="text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                                    {h.reason}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="sm:text-right text-slate-500 dark:text-slate-400 shrink-0">
+                                <div className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                                  {h.effectiveDate}
+                                </div>
+                                <div>{h.recordedByName || 'Officer'}</div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
 
       {/* Validated Excel Import Modal */}
@@ -1334,55 +2304,186 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
         open={importOpen}
         onClose={() => setImportOpen(false)}
         title="Excel / CSV Member Import"
-        subtitle="Expected columns: First Name, Surname, Gender, Phone, Email, Officer Class, Shepherding Group, Date of Birth"
-        maxWidth="max-w-3xl"
+        subtitle="Supports all member profile fields (Personal, Contact & GPS, Emergency Contact, Church & Baptism, Lifecycle/Schooling, Notes, and Photo URL/filename). Download the template for all column names."
+        maxWidth="max-w-5xl"
       >
         <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleFileUpload}
+              className="block w-full text-sm text-slate-700 dark:text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border file:border-slate-300 dark:file:border-slate-700 file:text-xs file:font-medium file:bg-slate-50 dark:file:bg-slate-800 file:text-slate-800 dark:file:text-slate-100 hover:file:bg-slate-100 dark:hover:file:bg-slate-700 cursor-pointer"
+            />
+            <button
+              type="button"
+              onClick={handleDownloadImportTemplate}
+              className={`${secondaryBtnClass} text-xs py-2 px-3 shrink-0`}
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download Full Template
+            </button>
+          </div>
+
           <input
+            ref={batchPhotoInputRef}
             type="file"
-            accept=".xlsx,.xls,.csv"
-            onChange={handleFileUpload}
-            className="block w-full text-sm text-slate-700 dark:text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border file:border-slate-300 dark:file:border-slate-700 file:text-xs file:font-medium file:bg-slate-50 dark:file:bg-slate-800 file:text-slate-800 dark:file:text-slate-100 hover:file:bg-slate-100 dark:hover:file:bg-slate-700"
+            accept="image/*"
+            multiple
+            onChange={handleBatchImportPhotos}
+            className="hidden"
+          />
+          <input
+            ref={rowPhotoInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleRowPhotoSelected}
+            className="hidden"
           />
 
           {importRows.length > 0 && (
             <>
-              <div className="text-xs text-slate-700 dark:text-slate-300 flex items-center gap-4">
-                <span>
-                  Total rows: <strong className="tabular-nums">{importRows.length}</strong>
-                </span>
-                <span className="text-emerald-700 dark:text-emerald-400">
-                  Valid:{' '}
-                  <strong className="tabular-nums">
-                    {importRows.filter((r) => r.errors.length === 0).length}
-                  </strong>
-                </span>
-                <span className="text-red-700 dark:text-rose-400">
-                  Errors / Duplicates:{' '}
-                  <strong className="tabular-nums">
-                    {importRows.filter((r) => r.errors.length > 0).length}
-                  </strong>
-                </span>
+              <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-slate-700 dark:text-slate-300 flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span>
+                    Total rows: <strong className="tabular-nums">{importRows.length}</strong>
+                  </span>
+                  <span className="text-emerald-700 dark:text-emerald-400">
+                    Valid:{' '}
+                    <strong className="tabular-nums">
+                      {importRows.filter((r) => r.errors.length === 0).length}
+                    </strong>
+                  </span>
+                  <span className="text-blue-700 dark:text-sky-400">
+                    With Photo:{' '}
+                    <strong className="tabular-nums">
+                      {importRows.filter((r) => Boolean(r.photoUrl)).length}
+                    </strong>
+                  </span>
+                  <span className="text-red-700 dark:text-rose-400">
+                    Errors / Duplicates:{' '}
+                    <strong className="tabular-nums">
+                      {importRows.filter((r) => r.errors.length > 0).length}
+                    </strong>
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={importingPhotos}
+                  onClick={() => batchPhotoInputRef.current?.click()}
+                  className={`${secondaryBtnClass} text-xs py-1.5 px-3 shrink-0`}
+                >
+                  <ImagePlus className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                  {importingPhotos ? 'Processing Photos...' : 'Batch Match Photos'}
+                </button>
               </div>
 
-              <div className="max-h-64 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+              {importPhotoNote && (
+                <div className="text-xs text-slate-600 dark:text-slate-300 bg-blue-50/70 dark:bg-blue-950/35 border border-blue-200/80 dark:border-blue-500/30 rounded-lg px-3.5 py-2">
+                  {importPhotoNote}
+                </div>
+              )}
+
+              <div className="max-h-72 overflow-auto border border-slate-200 dark:border-slate-800 rounded-lg">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
+                  <thead className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 sticky top-0 z-10">
                     <tr>
                       <th className="py-2 px-3">Row</th>
-                      <th className="py-2 px-3">Name</th>
-                      <th className="py-2 px-3">Phone</th>
+                      <th className="py-2 px-3">Profile Photo</th>
+                      <th className="py-2 px-3">Member Details</th>
+                      <th className="py-2 px-3">Phone &amp; Location</th>
+                      <th className="py-2 px-3">Church &amp; Status</th>
                       <th className="py-2 px-3">Validation</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-slate-800 dark:text-slate-200">
                     {importRows.map((r) => (
                       <tr key={r.rowIndex}>
-                        <td className="py-2 px-3 font-mono">{r.rowIndex}</td>
+                        <td className="py-2 px-3 font-mono tabular-nums">{r.rowIndex}</td>
                         <td className="py-2 px-3">
-                          {r.firstName} {r.surname}
+                          <div className="flex items-center gap-2">
+                            {r.photoUrl ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={importingPhotos}
+                                  onClick={() => {
+                                    pendingPhotoRowRef.current = r.rowIndex;
+                                    rowPhotoInputRef.current?.click();
+                                  }}
+                                  title="Click to replace profile photo"
+                                  className="w-8 h-8 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer hover:ring-2 hover:ring-blue-500 transition-all"
+                                >
+                                  <img
+                                    src={r.photoUrl}
+                                    alt={`${r.firstName} ${r.surname}`}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setImportRows((prev) =>
+                                      prev.map((row) =>
+                                        row.rowIndex === r.rowIndex ? { ...row, photoUrl: '' } : row
+                                      )
+                                    )
+                                  }
+                                  title="Remove photo"
+                                  className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={importingPhotos}
+                                onClick={() => {
+                                  pendingPhotoRowRef.current = r.rowIndex;
+                                  rowPhotoInputRef.current?.click();
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:text-blue-700 dark:hover:text-sky-300 border border-slate-200 dark:border-slate-700 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                              >
+                                <Camera className="w-3 h-3" />
+                                Add Photo
+                              </button>
+                            )}
+                          </div>
                         </td>
-                        <td className="py-2 px-3 font-mono">{r.primaryPhone || '—'}</td>
+                        <td className="py-2 px-3">
+                          <div className="font-semibold text-slate-950 dark:text-slate-100">
+                            {[r.title, r.firstName, r.middleName, r.surname].filter(Boolean).join(' ')}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {[r.gender, r.dateOfBirth || null, r.maritalStatus || null, r.occupation || null]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        </td>
+                        <td className="py-2 px-3">
+                          <div className="font-mono tabular-nums">{r.primaryPhone || '—'}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
+                            {[r.suburb || r.gpsAddress, r.email].filter(Boolean).join(' · ') || '—'}
+                          </div>
+                        </td>
+                        <td className="py-2 px-3">
+                          <div className="font-medium">
+                            {r.officerClass} · {r.membershipStatus}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
+                            {[
+                              r.shepherdingGroup || null,
+                              r.waterBaptised ? 'Water ✓' : null,
+                              r.holySpiritBaptised ? 'Spirit ✓' : null,
+                              r.isSchooling ? 'Schooling' : null,
+                              r.isSuspended ? 'Suspended' : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || r.ministry}
+                          </div>
+                        </td>
                         <td className="py-2 px-3">
                           {r.errors.length === 0 ? (
                             <span className="text-emerald-700 dark:text-emerald-400 font-medium">Ready to import</span>
@@ -1407,7 +2508,9 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                 <button
                   type="button"
                   disabled={
-                    importing || importRows.filter((r) => r.errors.length === 0).length === 0
+                    importing ||
+                    importingPhotos ||
+                    importRows.filter((r) => r.errors.length === 0).length === 0
                   }
                   onClick={handleConfirmImport}
                   className={primaryBtnClass}
@@ -1421,6 +2524,20 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
           )}
         </div>
       </Modal>
+
+      <MemberPhotoLightbox
+        open={Boolean(photoPreviewMember)}
+        onClose={() => setPhotoPreviewMember(null)}
+        photoUrl={photoPreviewMember?.photoUrl}
+        fullName={photoPreviewMember?.fullName || ''}
+        initials={
+          photoPreviewMember
+            ? `${(photoPreviewMember.firstName || photoPreviewMember.fullName || 'M')[0] ?? 'M'}${(photoPreviewMember.surname || '')[0] ?? ''}`.toUpperCase()
+            : 'M'
+        }
+        dateOfBirth={photoPreviewMember?.dateOfBirth}
+        memberId={photoPreviewMember?.membershipNumber}
+      />
     </div>
   );
 }

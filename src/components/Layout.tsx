@@ -25,11 +25,16 @@ import {
   ChevronDown,
   Sun,
   Moon,
+  Printer,
+  User,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useData } from '../context/DataContext';
 import { useTheme } from '../context/ThemeContext';
 import { SYSTEM_LOGO_URL } from '../lib/constants';
 import { hasPermission, ROLE_LABELS } from '../lib/permissions';
+import { calculateAge, formatShortMemberId, todayIsoDate, triggerProfilePrint } from '../lib/utils';
+import { Modal, primaryBtnClass, secondaryBtnClass } from './ui/Primitives';
 import type { ModuleKey } from '../types';
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
@@ -83,12 +88,23 @@ export function Layout({
   children: React.ReactNode;
 }) {
   const { profile, settings, signOut } = useAuth();
+  const { members } = useData();
   const { isDark, toggleTheme } = useTheme();
   const prefersReduced = useReducedMotion();
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [myDetailsOpen, setMyDetailsOpen] = useState(false);
+
+  const linkedMember = profile
+    ? members.find(
+        (m) =>
+          !m.archived &&
+          ((profile.email && m.email && m.email.toLowerCase() === profile.email.toLowerCase()) ||
+            m.fullName.toLowerCase() === profile.displayName.toLowerCase())
+      ) || null
+    : null;
 
   const visibleItems = NAV_ITEMS.filter((item) => hasPermission(profile, item.key, 'view'));
   const currentNav = visibleItems.find((i) => i.key === activeModule) ?? visibleItems[0];
@@ -244,19 +260,30 @@ export function Layout({
         </button>
 
         {!collapsed && profile && (
-          <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-slate-50/90 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
-              {initials}
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                {profile.displayName}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setMyDetailsOpen(true);
+            }}
+            title="View & print my details"
+            className="w-full text-left flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg bg-slate-50/90 dark:bg-white/5 hover:bg-blue-50/80 dark:hover:bg-white/10 border border-slate-200/80 dark:border-white/10 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                {initials}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {ROLE_LABELS[profile.role]}
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                  {profile.displayName}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {ROLE_LABELS[profile.role]}
+                </div>
               </div>
             </div>
-          </div>
+            <Printer className="w-3.5 h-3.5 text-slate-400 dark:text-slate-400 shrink-0" />
+          </button>
         )}
 
         <button
@@ -364,7 +391,12 @@ export function Layout({
               {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-600" />}
             </button>
 
-            <div className="hidden sm:flex items-center gap-2.5 pl-3 border-l border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => setMyDetailsOpen(true)}
+              title="View & print my details"
+              className="hidden sm:flex items-center gap-2.5 pl-3 pr-2 py-1 border-l border-slate-200 dark:border-slate-800 rounded-r-lg hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer text-left"
+            >
               <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#0e2a5c] to-blue-700 dark:from-blue-600 dark:to-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
                 {initials}
               </div>
@@ -378,7 +410,8 @@ export function Layout({
                   </div>
                 )}
               </div>
-            </div>
+              <Printer className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 ml-0.5 shrink-0" />
+            </button>
           </div>
         </header>
 
@@ -396,6 +429,265 @@ export function Layout({
           </AnimatePresence>
         </main>
       </div>
+
+      {/* Signed-in User Details & Print Modal */}
+      <Modal
+        open={myDetailsOpen && Boolean(profile)}
+        onClose={() => setMyDetailsOpen(false)}
+        title="My Account & Profile Details"
+        subtitle={profile ? `${profile.displayName} · ${ROLE_LABELS[profile.role]}` : undefined}
+        maxWidth="max-w-2xl"
+      >
+        {profile && (
+          <div id="printable-profile-sheet" className="print-sheet space-y-5">
+            {/* Official Print Header */}
+            <div className="hidden print:flex items-center justify-between gap-4 pb-3 border-b-2 border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-[#0e2a5c] p-1.5 flex items-center justify-center shrink-0">
+                  <img
+                    src={SYSTEM_LOGO_URL}
+                    alt="The Church of Pentecost logo"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-950">
+                    {settings?.churchName || 'The Church of Pentecost — Zion Assembly'}
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    User Account &amp; Personal Profile Details
+                  </div>
+                </div>
+              </div>
+              <div className="text-right text-xs text-slate-600">
+                <div>Printed: {todayIsoDate()}</div>
+                <div className="font-semibold text-slate-900">{ROLE_LABELS[profile.role]}</div>
+              </div>
+            </div>
+
+            {/* Banner */}
+            <div className="rounded-xl bg-gradient-to-r from-[#091830] via-[#0e2650] to-[#133369] px-5 py-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
+                {linkedMember?.photoUrl ? (
+                  <img
+                    src={linkedMember.photoUrl}
+                    alt={profile.displayName}
+                    className="w-14 h-14 rounded-xl object-cover ring-2 ring-white/25 shrink-0"
+                  />
+                ) : (
+                  <div className="w-14 h-14 rounded-xl bg-white/15 ring-2 ring-white/25 flex items-center justify-center text-lg font-bold shrink-0">
+                    {initials}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="text-base font-bold text-white truncate">{profile.displayName}</div>
+                  <div className="text-xs text-blue-200 truncate">{profile.email}</div>
+                  <div className="text-xs text-sky-200 mt-0.5 font-medium">
+                    {ROLE_LABELS[profile.role]} · {profile.active ? 'Active' : 'Inactive'}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => triggerProfilePrint()}
+                className="no-print inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-white text-[#0e2a5c] hover:bg-blue-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print My Details
+              </button>
+            </div>
+
+            {/* Account Credentials & Assignment */}
+            <section className="surface-card overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
+                <User className="w-4 h-4 text-blue-700 dark:text-sky-400 shrink-0" />
+                <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
+                  Account &amp; Governance Role
+                </h4>
+              </div>
+              <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                <div className="py-2.5 flex justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400">Display Name</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {profile.displayName}
+                  </span>
+                </div>
+                <div className="py-2.5 flex justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400">Email Address</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {profile.email}
+                  </span>
+                </div>
+                <div className="py-2.5 flex justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400">Assigned Role</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {ROLE_LABELS[profile.role]}
+                  </span>
+                </div>
+                {profile.username && (
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Username</span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                      {profile.username}
+                    </span>
+                  </div>
+                )}
+                {(profile.officerTitle || profile.position) && (
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Office / Position</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                      {profile.officerTitle || profile.position}
+                    </span>
+                  </div>
+                )}
+                {profile.phone && (
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Phone</span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {profile.phone}
+                    </span>
+                  </div>
+                )}
+                {(profile.gender || profile.dateOfBirth) && (
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Gender &amp; DOB</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {[
+                        profile.gender,
+                        profile.dateOfBirth
+                          ? `${profile.dateOfBirth}${
+                              calculateAge(profile.dateOfBirth) !== null
+                                ? ` (${calculateAge(profile.dateOfBirth)} yrs)`
+                                : ''
+                            }`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </div>
+                )}
+                {(profile.ministry || profile.shepherdingGroup) && (
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Ministry &amp; Group</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                      {[profile.ministry, profile.shepherdingGroup].filter(Boolean).join(' · ')}
+                    </span>
+                  </div>
+                )}
+                {profile.residentialAddress && (
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Residential Address</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                      {profile.residentialAddress}
+                    </span>
+                  </div>
+                )}
+                <div className="py-2.5 flex justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400">Assembly / District</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                    {settings?.churchName || 'The Church of Pentecost — Zion Assembly'}
+                    {settings?.district ? ` (${settings.district})` : ''}
+                  </span>
+                </div>
+                <div className="py-2.5 flex justify-between gap-3">
+                  <span className="text-slate-500 dark:text-slate-400">Account Status</span>
+                  <span
+                    className={`font-semibold ${
+                      profile.active
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {profile.active ? 'Active' : 'Inactive'}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* Linked Directory Profile (when matched) */}
+            {linkedMember && (
+              <section className="surface-card overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <h4 className="text-sm font-bold text-slate-950 dark:text-slate-50">
+                    Linked Assembly Member Details
+                  </h4>
+                  <span className="font-mono text-xs font-bold tabular-nums text-blue-700 dark:text-sky-400">
+                    ID {formatShortMemberId(linkedMember.membershipNumber)}
+                  </span>
+                </div>
+                <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Full Name</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {linkedMember.fullName}
+                    </span>
+                  </div>
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Gender &amp; DOB</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {linkedMember.gender}
+                      {linkedMember.dateOfBirth
+                        ? ` · ${linkedMember.dateOfBirth}${
+                            calculateAge(linkedMember.dateOfBirth) !== null
+                              ? ` (${calculateAge(linkedMember.dateOfBirth)} yrs)`
+                              : ''
+                          }`
+                        : ''}
+                    </span>
+                  </div>
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Primary Phone</span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {linkedMember.primaryPhone}
+                    </span>
+                  </div>
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Officer Class &amp; Group</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                      {linkedMember.officerClass} · {linkedMember.shepherdingGroup || 'Unassigned'}
+                    </span>
+                  </div>
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Address / Suburb</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                      {[linkedMember.residentialAddress, linkedMember.suburb, linkedMember.gpsAddress]
+                        .filter(Boolean)
+                        .join(' · ') || '—'}
+                    </span>
+                  </div>
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400">Baptism Standing</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                      Water: {linkedMember.waterBaptised ? 'Baptised' : 'Not Recorded'} · Spirit:{' '}
+                      {linkedMember.holySpiritBaptised ? 'Baptised' : 'Not Recorded'}
+                    </span>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            <div className="no-print flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMyDetailsOpen(false)}
+                className={secondaryBtnClass}
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerProfilePrint()}
+                className={primaryBtnClass}
+              >
+                <Printer className="w-4 h-4" />
+                Print My Details
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

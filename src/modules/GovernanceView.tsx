@@ -56,11 +56,13 @@ import {
   roleToPosition,
 } from '../lib/permissions';
 import {
+  buildMemberExportRow,
   calculateAssetBookValue,
   exportMembersToGoogleContactsCsv,
   exportMembersToVcf,
   exportToCsv,
   exportToExcel,
+  formatShortMemberId,
   formatTimestamp,
   todayIsoDate,
 } from '../lib/utils';
@@ -1761,31 +1763,14 @@ export function ReportsView() {
   const reportCards = [
     {
       title: 'Membership & Leadership Directory',
-      desc: `${members.filter((m) => !m.archived).length} adult records including officer classifications, baptism, and status flags.`,
+      desc: `${members.filter((m) => !m.archived).length} adult records including full personal, contact, baptism, and lifecycle fields.`,
       onExcel: async () => {
-        const rows = members.filter((m) => !m.archived).map((m) => ({
-          MembershipNo: m.membershipNumber,
-          FullName: m.fullName,
-          Gender: m.gender,
-          DOB: m.dateOfBirth || '',
-          Phone: m.primaryPhone,
-          OfficerClass: m.officerClass,
-          ShepherdingGroup: m.shepherdingGroup || '',
-          Status: m.membershipStatus,
-          Suspended: m.isSuspended ? 'Yes' : 'No',
-          WaterBaptised: m.waterBaptised ? 'Yes' : 'No',
-        }));
+        const rows = members.filter((m) => !m.archived).map((m) => buildMemberExportRow(m, false));
         exportToExcel(rows, `cop-zion-membership-report-${todayIsoDate()}.xlsx`, 'Membership');
         await logAndNotify('Membership Excel Report', rows.length);
       },
       onCsv: async () => {
-        const rows = members.filter((m) => !m.archived).map((m) => ({
-          MembershipNo: m.membershipNumber,
-          FullName: m.fullName,
-          Phone: m.primaryPhone,
-          OfficerClass: m.officerClass,
-          Status: m.membershipStatus,
-        }));
+        const rows = members.filter((m) => !m.archived).map((m) => buildMemberExportRow(m, true));
         exportToCsv(rows, `cop-zion-membership-report-${todayIsoDate()}.csv`);
         await logAndNotify('Membership CSV Report', rows.length);
       },

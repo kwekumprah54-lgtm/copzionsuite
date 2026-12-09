@@ -22,7 +22,7 @@ import {
   WEEK_TYPES,
 } from '../lib/constants';
 import { buildRoleGrantRuleSummary, positionToRole } from '../lib/permissions';
-import { clampStr, generateOpaqueToken, normalizePhone, todayIsoDate } from '../lib/utils';
+import { clampStr, formatShortMemberId, generateOpaqueToken, normalizePhone, todayIsoDate } from '../lib/utils';
 import type {
   AssetMaintenance,
   AttendanceRecord,
@@ -136,6 +136,9 @@ export async function nextSequentialCode(counterKey: string, prefix: string): Pr
   }
   if (typeof data === 'string' && data.length > 0) {
     return data;
+  }
+  if (counterKey === 'members') {
+    return `${prefix}-${String(Math.floor(100 + Math.random() * 900))}`;
   }
   const year = new Date().getFullYear();
   return `${prefix}-${year}-${String(Math.floor(1000 + Math.random() * 9000))}`;
@@ -717,7 +720,7 @@ function sanitizePhotoUrl(raw?: string): string {
   if (!isAllowed) {
     throw new Error('Invalid profile picture format. Please upload a valid image file.');
   }
-  if (value.length > 120000) {
+  if (value.length > 250000) {
     throw new Error('Profile picture is too large to save. Please choose a smaller image.');
   }
   return value;
@@ -760,7 +763,7 @@ export async function createMember(
   }
 
   const id = makeId('mem');
-  const membershipNumber = await nextSequentialCode('members', 'COP-ZION');
+  const membershipNumber = await nextSequentialCode('members', 'ZA');
   const fullName = clampStr(
     [input.title, firstName, input.middleName, surname].filter(Boolean).join(' ').trim(),
     200
@@ -1207,7 +1210,7 @@ function buildMemberPortalRow(
     memberId: clampStr(member.id, 128),
     assemblyId: clampStr(member.assemblyId || DEFAULT_ASSEMBLY_ID, 64),
     assemblyName: clampStr(assemblyName || DEFAULT_ASSEMBLY_DISPLAY_NAME, 140),
-    membershipNumber: clampStr(member.membershipNumber, 40),
+    membershipNumber: clampStr(formatShortMemberId(member.membershipNumber), 40),
     title: member.title ? clampStr(member.title, 24) : null,
     firstName: clampStr(member.firstName, 80),
     middleName: member.middleName ? clampStr(member.middleName, 80) : null,
@@ -1978,7 +1981,7 @@ export async function checkInMemberToSession(params: {
       sessionId: session.id,
       memberId: member.id,
       memberName: clampStr(member.fullName, 160),
-      membershipNumber: clampStr(member.membershipNumber, 40),
+      membershipNumber: clampStr(formatShortMemberId(member.membershipNumber), 40),
       checkInMethod: method,
       status: 'Present',
       recordedByUid: actor.uid,

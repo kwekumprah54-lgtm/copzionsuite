@@ -16,7 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { hasPermission } from '../lib/permissions';
 import { DEFAULT_SERVICE_CATEGORIES } from '../lib/constants';
-import { todayIsoDate } from '../lib/utils';
+import { formatShortMemberId, todayIsoDate } from '../lib/utils';
 import {
   checkInMemberToSession,
   closeAttendanceSession,
@@ -201,7 +201,10 @@ export function AttendanceView() {
       if (res.duplicate) {
         setBanner({ type: 'info', message: `${member.fullName} is already checked in for this session.` });
       } else {
-        setBanner({ type: 'success', message: `Checked in ${member.fullName} (${member.membershipNumber}).` });
+        setBanner({
+          type: 'success',
+          message: `Checked in ${member.fullName} (${formatShortMemberId(member.membershipNumber)}).`,
+        });
       }
     } catch (err) {
       setBanner({ type: 'error', message: err instanceof Error ? err.message : 'Check-in failed.' });
@@ -267,6 +270,7 @@ export function AttendanceView() {
     return (
       m.fullName.toLowerCase().includes(q) ||
       m.membershipNumber.toLowerCase().includes(q) ||
+      formatShortMemberId(m.membershipNumber).toLowerCase().includes(q) ||
       m.primaryPhone.includes(q)
     );
   });
@@ -482,7 +486,10 @@ export function AttendanceView() {
                         <div className="min-w-0">
                           <div className="font-semibold text-slate-950 dark:text-slate-100 truncate">{m.fullName}</div>
                           <div className="text-xs text-slate-500 dark:text-slate-400">
-                            <span className="font-mono text-blue-800 dark:text-blue-300">{m.membershipNumber}</span> · {m.officerClass}
+                            <span className="font-mono text-blue-800 dark:text-blue-300">
+                              {formatShortMemberId(m.membershipNumber)}
+                            </span>{' '}
+                            · {m.officerClass}
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -558,7 +565,7 @@ export function AttendanceView() {
                     <option value="">Select member...</option>
                     {activeMembers.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.fullName} ({m.membershipNumber})
+                        {m.fullName} ({formatShortMemberId(m.membershipNumber)})
                       </option>
                     ))}
                   </select>
@@ -623,8 +630,8 @@ export function AttendanceView() {
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-950 dark:text-slate-100 truncate">{r.member.fullName}</div>
                       <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        <span className="font-mono">{r.member.membershipNumber}</span> · {r.member.officerClass} ·{' '}
-                        {r.member.shepherdingGroup || '—'}
+                        <span className="font-mono">{formatShortMemberId(r.member.membershipNumber)}</span> ·{' '}
+                        {r.member.officerClass} · {r.member.shepherdingGroup || '—'}
                       </div>
                     </div>
                   </div>
