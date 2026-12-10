@@ -17,23 +17,26 @@ export function formatMemberFullName(
 }
 
 /**
- * Normalizes and shortens legacy long member numbers (e.g. "COP-ZION-2026-0001")
- * into the compact assembly format "ZA-001" while preserving already-short IDs.
+ * Normalizes and shortens legacy or year-prefixed member numbers
+ * (e.g. "COP-ZION-2026-0001", "ZA-2026-0001", "ZA-0001") into the compact
+ * assembly format "ZA-001" while preserving already-short IDs.
  */
 export function formatShortMemberId(memberId?: string | null): string {
   const raw = (memberId || '').trim();
   if (!raw) return '—';
-  const legacyMatch = raw.match(/^COP-ZION-\d{4}-(\d+)$/i);
-  if (legacyMatch) {
-    const seq = Number.parseInt(legacyMatch[1], 10);
-    if (Number.isFinite(seq) && seq > 0) {
+  const prefixedMatch = raw.match(
+    /^(?:COP[\s_-]*ZION|ZION|COP|MEM|ZA)[\s_-]*(?:\d{4}[\s_-]+)?0*(\d+)$/i
+  );
+  if (prefixedMatch) {
+    const seq = Number.parseInt(prefixedMatch[1], 10);
+    if (Number.isFinite(seq) && seq >= 0) {
       return `ZA-${String(seq).padStart(3, '0')}`;
     }
   }
-  const shortMatch = raw.match(/^ZA-(\d+)$/i);
-  if (shortMatch) {
-    const seq = Number.parseInt(shortMatch[1], 10);
-    if (Number.isFinite(seq) && seq > 0) {
+  const numericMatch = raw.match(/^0*(\d+)$/);
+  if (numericMatch) {
+    const seq = Number.parseInt(numericMatch[1], 10);
+    if (Number.isFinite(seq) && seq >= 0) {
       return `ZA-${String(seq).padStart(3, '0')}`;
     }
   }

@@ -1142,16 +1142,91 @@ begin
     on conflict (uid) do update
       set role = 'admin', active = true, updated_at = now();
   end if;
--- Shorten any legacy COP-ZION-YYYY-NNNN member IDs to ZA-NNN
+end $$;
+
+-- Shorten any legacy or year-prefixed member IDs (COP-ZION-YYYY-NNNN, ZA-YYYY-NNNN, ZA-0001) to ZA-NNN
 do $$
 begin
   update public.members
-  set membership_number = 'ZA-' || lpad(regexp_replace(membership_number, '^COP-ZION-\d{4}-0*(\d+)$', '\1', 'i'), 3, '0')
-  where membership_number ~* '^COP-ZION-\d{4}-\d+$';
+  set membership_number = 'ZA-' || lpad(
+    coalesce(
+      nullif(
+        regexp_replace(membership_number, '^(?:COP[\s_-]*ZION|ZION|COP|MEM|ZA)[\s_-]*(?:\d{4}[\s_-]+)?0*(\d+)$', '\1', 'i'),
+        ''
+      ),
+      '1'
+    ),
+    3,
+    '0'
+  )
+  where membership_number ~* '^(?:COP[\s_-]*ZION|ZION|COP|MEM|ZA)[\s_-]*(?:\d{4}[\s_-]+)?\d+$'
+    and membership_number <> (
+      'ZA-' || lpad(
+        coalesce(
+          nullif(
+            regexp_replace(membership_number, '^(?:COP[\s_-]*ZION|ZION|COP|MEM|ZA)[\s_-]*(?:\d{4}[\s_-]+)?0*(\d+)$', '\1', 'i'),
+            ''
+          ),
+          '1'
+        ),
+        3,
+        '0'
+      )
+    );
 
   update public.member_portal_profiles
-  set membership_number = 'ZA-' || lpad(regexp_replace(membership_number, '^COP-ZION-\d{4}-0*(\d+)$', '\1', 'i'), 3, '0')
-  where membership_number ~* '^COP-ZION-\d{4}-\d+$';
+  set membership_number = 'ZA-' || lpad(
+    coalesce(
+      nullif(
+        regexp_replace(membership_number, '^(?:COP[\s_-]*ZION|ZION|COP|MEM|ZA)[\s_-]*(?:\d{4}[\s_-]+)?0*(\d+)$', '\1', 'i'),
+        ''
+      ),
+      '1'
+    ),
+    3,
+    '0'
+  )
+  where membership_number ~* '^(?:COP[\s_-]*ZION|ZION|COP|MEM|ZA)[\s_-]*(?:\d{4}[\s_-]+)?\d+$'
+    and membership_number <> (
+      'ZA-' || lpad(
+        coalesce(
+          nullif(
+            regexp_replace(membership_number, '^(?:COP[\s_-]*ZION|ZION|COP|MEM|ZA)[\s_-]*(?:\d{4}[\s_-]+)?0*(\d+)$', '\1', 'i'),
+            ''
+          ),
+          '1'
+        ),
+        3,
+        '0'
+      )
+    );
+
+  update public.attendance_records
+  set membership_number = 'ZA-' || lpad(
+    coalesce(
+      nullif(
+        regexp_replace(membership_number, '^(?:COP[\s_-]*ZION|ZION|COP|MEM|ZA)[\s_-]*(?:\d{4}[\s_-]+)?0*(\d+)$', '\1', 'i'),
+        ''
+      ),
+      '1'
+    ),
+    3,
+    '0'
+  )
+  where membership_number ~* '^(?:COP[\s_-]*ZION|ZION|COP|MEM|ZA)[\s_-]*(?:\d{4}[\s_-]+)?\d+$'
+    and membership_number <> (
+      'ZA-' || lpad(
+        coalesce(
+          nullif(
+            regexp_replace(membership_number, '^(?:COP[\s_-]*ZION|ZION|COP|MEM|ZA)[\s_-]*(?:\d{4}[\s_-]+)?0*(\d+)$', '\1', 'i'),
+            ''
+          ),
+          '1'
+        ),
+        3,
+        '0'
+      )
+    );
 exception when others then
   null;
 end $$;

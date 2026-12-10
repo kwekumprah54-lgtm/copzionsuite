@@ -143,10 +143,10 @@ export async function nextSequentialCode(counterKey: string, prefix: string): Pr
     handleSupabaseError(error, OperationType.WRITE, `system_counters/${counterKey}`);
   }
   if (typeof data === 'string' && data.length > 0) {
-    return data;
+    return counterKey === 'members' ? formatShortMemberId(data) : data;
   }
   if (counterKey === 'members') {
-    return `${prefix}-${String(Math.floor(100 + Math.random() * 900))}`;
+    return `${prefix}-${String(Math.floor(100 + Math.random() * 900)).padStart(3, '0')}`;
   }
   const year = new Date().getFullYear();
   return `${prefix}-${year}-${String(Math.floor(1000 + Math.random() * 9000))}`;
@@ -784,7 +784,7 @@ export async function createMember(
   }
 
   const id = makeId('mem');
-  const membershipNumber = await nextSequentialCode('members', 'ZA');
+  const membershipNumber = formatShortMemberId(await nextSequentialCode('members', 'ZA'));
   const fullName = clampStr(
     [firstName, input.middleName, surname].filter(Boolean).join(' ').trim(),
     200
@@ -943,9 +943,16 @@ export async function updateMember(
   const surname = updates.surname ?? existingMember.surname;
   const title = updates.title ?? existingMember.title;
   const fullName = [firstName, middleName, surname].filter(Boolean).join(' ').trim();
+  const shortMembershipNumber = formatShortMemberId(existingMember.membershipNumber);
   const ts = nowIso();
 
   const sanitized = toSnakeRow({
+    membershipNumber:
+      shortMembershipNumber &&
+      shortMembershipNumber !== '—' &&
+      shortMembershipNumber !== existingMember.membershipNumber
+        ? shortMembershipNumber
+        : undefined,
     title: title ? clampStr(title, 24) : '',
     firstName: clampStr(firstName, 80),
     middleName: middleName ? clampStr(middleName, 80) : '',
@@ -1098,6 +1105,10 @@ export async function updateMember(
       ...existingMember,
       ...updates,
       id: memberId,
+      membershipNumber:
+        shortMembershipNumber && shortMembershipNumber !== '—'
+          ? shortMembershipNumber
+          : existingMember.membershipNumber,
       title: title ? clampStr(title, 24) : '',
       firstName: clampStr(firstName, 80),
       middleName: middleName ? clampStr(middleName, 80) : '',
@@ -1117,7 +1128,7 @@ export async function updateMember(
     action: 'UPDATE_MEMBER',
     module: 'Members',
     recordId: memberId,
-    summary: `Updated member profile ${fullName} (${existingMember.membershipNumber})`,
+    summary: `Updated member profile ${fullName} (${shortMembershipNumber})`,
   });
   });
 }
@@ -1397,6 +1408,100 @@ export async function syncAllMemberPortalProfiles(
       console.warn('Member portal batch sync warning:', error.message);
     }
   }
+}
+
+export async function shortenStoredMemberIds(
+  rawMembers: Member[],
+  rawAttendance: AttendanceRecord[] = []
+): Promise<{ membersUpdated: number; attendanceUpdated: number }> {
+  if (!isSupabaseConfigured) return { membersUpdated: 0, attendanceUpdated: 0 };
+
+  const usedNumbers = new Set<string>();
+  let maxSeq = 0;
+
+  const parseSeq = (id: string): number => {
+    const match = id.match(/^ZA-(\d+)$/i);
+    return match ? Number.parseInt(match[1], 10) || 0 : 0;
+  };
+
+  for (const m of rawMembers) {
+    const raw = (m.membershipNumber || '').trim();
+    const short = formatShortMemberId(raw);
+    if (short && short !== '—') {
+      maxSeq = Math.max(maxSeq, parseSeq(short));
+      if (raw === short) {
+        usedNumbers.add(short);
+      }
+    }
+  }
+
+  const memberUpdates: Array<{ id: string; nextNumber: string }> = [];
+  const memberIdToNextNumber = new Map<string, string>();
+
+  for (const m of rawMembers) {
+    const raw = (m.membershipNumber || '').trim();
+    const candidate = formatShortMemberId(raw);
+    if (raw && raw === candidate) {
+      memberIdToNextNumber.set(m.id, candidate);
+      continue;
+    }
+
+    let nextNumber = candidate !== '—' ? candidate : '';
+    if (!nextNumber || usedNumbers.has(nextNumber)) {
+      maxSeq += 1;
+      while (usedNumbers.has(`ZA-${String(maxSeq).padStart(3, '0')}`)) {
+        maxSeq += 1;
+      }
+      nextNumber = `ZA-${String(maxSeq).padStart(3, '0')}`;
+    }
+    usedNumbers.add(nextNumber);
+    memberUpdates.push({ id: m.id, nextNumber });
+    memberIdToNextNumber.set(m.id, nextNumber);
+  }
+
+  const ts = nowIso();
+  for (const item of memberUpdates) {
+    const { error } = await supabase
+      .from('members')
+      .update(toSnakeRow({ membershipNumber: item.nextNumber, updatedAt: ts }))
+      .eq('id', item.id);
+    if (error) {
+      console.warn(`Member ID shorten warning (${item.id}):`, error.message);
+      continue;
+    }
+    await supabase
+      .from('member_portal_profiles')
+      .update(toSnakeRow({ membershipNumber: item.nextNumber, updatedAt: ts }))
+      .eq('member_id', item.id);
+    await supabase
+      .from('attendance_records')
+      .update(toSnakeRow({ membershipNumber: item.nextNumber, updatedAt: ts }))
+      .eq('member_id', item.id);
+  }
+
+  let attendanceUpdated = 0;
+  const updatedMemberIds = new Set(memberUpdates.map((u) => u.id));
+  for (const rec of rawAttendance) {
+    if (updatedMemberIds.has(rec.memberId)) continue;
+    const raw = (rec.membershipNumber || '').trim();
+    const preferred =
+      memberIdToNextNumber.get(rec.memberId) ||
+      (raw ? formatShortMemberId(raw) : '');
+    if (!preferred || preferred === '—' || raw === preferred) continue;
+    const { error } = await supabase
+      .from('attendance_records')
+      .update(toSnakeRow({ membershipNumber: preferred, updatedAt: ts }))
+      .eq('id', rec.id);
+    if (!error) attendanceUpdated += 1;
+  }
+
+  if (memberUpdates.length > 0) {
+    emitDataChange('members', 'attendance_records');
+  } else if (attendanceUpdated > 0) {
+    emitDataChange('attendance_records');
+  }
+
+  return { membersUpdated: memberUpdates.length, attendanceUpdated };
 }
 
 export async function lookupMemberPortalProfile(

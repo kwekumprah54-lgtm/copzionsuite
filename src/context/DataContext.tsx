@@ -2,9 +2,10 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { DEFAULT_ASSEMBLY_ID, DEFAULT_CHART_OF_ACCOUNTS } from '../lib/constants';
 import { hasPermission } from '../lib/permissions';
-import { formatMemberFullName } from '../lib/utils';
+import { formatMemberFullName, formatShortMemberId } from '../lib/utils';
 import {
   fromSnakeRows,
+  shortenStoredMemberIds,
   subscribeDataChanges,
   syncAllMemberPortalProfiles,
 } from '../services/supabaseService';
@@ -58,6 +59,15 @@ const DataContext = createContext<DataContextValue | null>(null);
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const { profile, settings, authMode } = useAuth();
   const lastPortalSyncSigRef = useRef<string>('');
+  const lastMemberIdShortenSigRef = useRef<string>('');
+  const lastAttendanceIdShortenSigRef = useRef<string>('');
+  const canEditMembers = Boolean(
+    profile &&
+      profile.active &&
+      (profile.role === 'admin' ||
+        hasPermission(profile, 'members', 'create') ||
+        hasPermission(profile, 'members', 'edit'))
+  );
   const [members, setMembers] = useState<Member[]>([]);
   const [converts, setConverts] = useState<NewConvert[]>([]);
   const [visitors, setVisitors] = useState<Visitor[]>([]);
@@ -110,17 +120,51 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (table === 'members') {
+        const rawMembers = fromSnakeRows<Member>(data as Record<string, unknown>[]);
+        const needsShortening = rawMembers.filter(
+          (m) => m.membershipNumber && m.membershipNumber !== formatShortMemberId(m.membershipNumber)
+        );
+        if (needsShortening.length > 0 && canEditMembers) {
+          const sig = needsShortening.map((m) => `${m.id}:${m.membershipNumber}`).sort().join(',');
+          if (lastMemberIdShortenSigRef.current !== sig) {
+            lastMemberIdShortenSigRef.current = sig;
+            void shortenStoredMemberIds(rawMembers);
+          }
+        }
         setter(
-          fromSnakeRows<Member>(data as Record<string, unknown>[]).map((m) => ({
+          rawMembers.map((m) => ({
             ...m,
+            membershipNumber: formatShortMemberId(m.membershipNumber),
             fullName: formatMemberFullName(m),
+          })) as unknown as T[]
+        );
+        return;
+      }
+      if (table === 'attendance_records') {
+        const rawAttendance = fromSnakeRows<AttendanceRecord>(data as Record<string, unknown>[]);
+        const needsShortening = rawAttendance.filter(
+          (r) => r.membershipNumber && r.membershipNumber !== formatShortMemberId(r.membershipNumber)
+        );
+        if (needsShortening.length > 0 && canEditMembers) {
+          const sig = needsShortening.map((r) => `${r.id}:${r.membershipNumber}`).sort().join(',');
+          if (lastAttendanceIdShortenSigRef.current !== sig) {
+            lastAttendanceIdShortenSigRef.current = sig;
+            void shortenStoredMemberIds([], rawAttendance);
+          }
+        }
+        setter(
+          rawAttendance.map((r) => ({
+            ...r,
+            membershipNumber: r.membershipNumber
+              ? formatShortMemberId(r.membershipNumber)
+              : r.membershipNumber,
           })) as unknown as T[]
         );
         return;
       }
       setter(fromSnakeRows<T>(data as Record<string, unknown>[]));
     },
-    []
+    [canEditMembers]
   );
 
   const refreshSpecificTables = useCallback(
