@@ -4,6 +4,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider } from './context/DataContext';
 import { AuthGate } from './components/AuthGate';
+import { GlobalSaveOverlay } from './components/GlobalSaveOverlay';
 import { Layout } from './components/Layout';
 import { hasPermission } from './lib/permissions';
 import { DashboardView } from './modules/DashboardView';
@@ -98,6 +99,7 @@ export default function App() {
               <WorkspaceShell />
             </DataProvider>
           </AuthGate>
+          <GlobalSaveOverlay />
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>

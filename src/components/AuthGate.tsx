@@ -30,6 +30,7 @@ import { BOOTSTRAPPED_ADMIN_EMAIL, SYSTEM_LOGO_URL } from '../lib/constants';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { MemberProfilePortal } from '../modules/MemberProfilePortal';
 import { Banner, inputClass, primaryBtnClass, secondaryBtnClass } from './ui/Primitives';
+import { BrandLogoLoader } from './GlobalSaveOverlay';
 import type { Gender } from '../types';
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
@@ -379,11 +380,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     return (
       <AuthBackdrop isDark={isDark} toggleTheme={toggleTheme}>
         <div className="surface-card w-full px-8 py-9 text-center">
-          <CenteredAnimatedCrest size="md" prefersReduced={prefersReduced} />
-          <div className="w-7 h-7 border-2 border-blue-600 dark:border-sky-400 border-t-transparent rounded-full animate-spin mx-auto mt-6" />
-          <p className="mt-4 text-sm text-slate-700 dark:text-slate-200 font-medium">
-            Verifying credentials and assembly access...
-          </p>
+          <BrandLogoLoader
+            size="lg"
+            label="Verifying Assembly Access..."
+            subtitle="Checking credentials & COP Zion workspace"
+          />
         </div>
       </AuthBackdrop>
     );

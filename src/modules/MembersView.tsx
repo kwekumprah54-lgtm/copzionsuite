@@ -58,6 +58,7 @@ import {
   todayIsoDate,
   triggerProfilePrint,
 } from '../lib/utils';
+import { withSaveLoader } from '../lib/saveIndicator';
 import {
   createMember,
   getMemberStatusHistory,
@@ -1111,67 +1112,73 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
     if (validRows.length === 0) return;
     setImporting(true);
     try {
-      let withPhotoCount = 0;
-      for (const r of validRows) {
-        if (r.photoUrl) withPhotoCount += 1;
-        await createMember(
-          {
-            title: r.title || undefined,
-            firstName: r.firstName,
-            middleName: r.middleName || undefined,
-            surname: r.surname,
-            gender: r.gender,
-            dateOfBirth: r.dateOfBirth || undefined,
-            maritalStatus: r.maritalStatus,
-            hometown: r.hometown || undefined,
-            placeOfBirth: r.placeOfBirth || undefined,
-            occupation: r.occupation || undefined,
-            educationLevel: r.educationLevel,
-            primaryPhone: r.primaryPhone,
-            alternativePhone: r.alternativePhone || undefined,
-            email: r.email || undefined,
-            gpsAddress: r.gpsAddress || undefined,
-            houseNumber: r.houseNumber || undefined,
-            streetName: r.streetName || undefined,
-            suburb: r.suburb || undefined,
-            residentialAddress: r.residentialAddress || undefined,
-            emergencyContactName: r.emergencyContactName || undefined,
-            emergencyContactPhone: r.emergencyContactPhone || undefined,
-            emergencyContactRelationship: r.emergencyContactRelationship || undefined,
-            officerClass: r.officerClass,
-            shepherdingGroup: r.shepherdingGroup || undefined,
-            ministry: r.ministry || 'General Assembly',
-            membershipClassCompleted: r.membershipClassCompleted,
-            onboardingComplete: r.onboardingComplete,
-            waterBaptised: r.waterBaptised,
-            waterBaptismDate: r.waterBaptismDate || undefined,
-            baptismMinister: r.baptismMinister || undefined,
-            baptismDistrict: r.baptismDistrict || undefined,
-            holySpiritBaptised: r.holySpiritBaptised,
-            holySpiritBaptismDate: r.holySpiritBaptismDate || undefined,
-            membershipStatus: r.membershipStatus,
-            isSuspended: r.isSuspended,
-            suspensionDate: r.suspensionDate || undefined,
-            suspensionReason: r.suspensionReason || undefined,
-            suspensionEndDate: r.suspensionEndDate || undefined,
-            transferDistrict: r.transferDistrict || undefined,
-            transferDate: r.transferDate || undefined,
-            transferReason: r.transferReason || undefined,
-            travelDate: r.travelDate || undefined,
-            travelDestination: r.travelDestination || undefined,
-            travelReason: r.travelReason || undefined,
-            isSchooling: r.isSchooling,
-            schoolName: r.schoolName || undefined,
-            schoolProgramme: r.schoolProgramme || undefined,
-            schoolStartDate: r.schoolStartDate || undefined,
-            schoolExpectedGraduation: r.schoolExpectedGraduation || undefined,
-            schoolNotes: r.schoolNotes || undefined,
-            notes: r.notes || undefined,
-            photoUrl: r.photoUrl || undefined,
-          },
-          profile
-        );
-      }
+      const withPhotoCount = await withSaveLoader(
+        `Importing ${validRows.length} member ${validRows.length === 1 ? 'record' : 'records'}...`,
+        async () => {
+          let photos = 0;
+          for (const r of validRows) {
+            if (r.photoUrl) photos += 1;
+            await createMember(
+              {
+                title: r.title || undefined,
+                firstName: r.firstName,
+                middleName: r.middleName || undefined,
+                surname: r.surname,
+                gender: r.gender,
+                dateOfBirth: r.dateOfBirth || undefined,
+                maritalStatus: r.maritalStatus,
+                hometown: r.hometown || undefined,
+                placeOfBirth: r.placeOfBirth || undefined,
+                occupation: r.occupation || undefined,
+                educationLevel: r.educationLevel,
+                primaryPhone: r.primaryPhone,
+                alternativePhone: r.alternativePhone || undefined,
+                email: r.email || undefined,
+                gpsAddress: r.gpsAddress || undefined,
+                houseNumber: r.houseNumber || undefined,
+                streetName: r.streetName || undefined,
+                suburb: r.suburb || undefined,
+                residentialAddress: r.residentialAddress || undefined,
+                emergencyContactName: r.emergencyContactName || undefined,
+                emergencyContactPhone: r.emergencyContactPhone || undefined,
+                emergencyContactRelationship: r.emergencyContactRelationship || undefined,
+                officerClass: r.officerClass,
+                shepherdingGroup: r.shepherdingGroup || undefined,
+                ministry: r.ministry || 'General Assembly',
+                membershipClassCompleted: r.membershipClassCompleted,
+                onboardingComplete: r.onboardingComplete,
+                waterBaptised: r.waterBaptised,
+                waterBaptismDate: r.waterBaptismDate || undefined,
+                baptismMinister: r.baptismMinister || undefined,
+                baptismDistrict: r.baptismDistrict || undefined,
+                holySpiritBaptised: r.holySpiritBaptised,
+                holySpiritBaptismDate: r.holySpiritBaptismDate || undefined,
+                membershipStatus: r.membershipStatus,
+                isSuspended: r.isSuspended,
+                suspensionDate: r.suspensionDate || undefined,
+                suspensionReason: r.suspensionReason || undefined,
+                suspensionEndDate: r.suspensionEndDate || undefined,
+                transferDistrict: r.transferDistrict || undefined,
+                transferDate: r.transferDate || undefined,
+                transferReason: r.transferReason || undefined,
+                travelDate: r.travelDate || undefined,
+                travelDestination: r.travelDestination || undefined,
+                travelReason: r.travelReason || undefined,
+                isSchooling: r.isSchooling,
+                schoolName: r.schoolName || undefined,
+                schoolProgramme: r.schoolProgramme || undefined,
+                schoolStartDate: r.schoolStartDate || undefined,
+                schoolExpectedGraduation: r.schoolExpectedGraduation || undefined,
+                schoolNotes: r.schoolNotes || undefined,
+                notes: r.notes || undefined,
+                photoUrl: r.photoUrl || undefined,
+              },
+              profile
+            );
+          }
+          return photos;
+        }
+      );
       setBanner({
         type: 'success',
         message: `Imported ${validRows.length} validated member records (${withPhotoCount} with profile photo). ${importRows.length - validRows.length} invalid or duplicate rows were skipped.`,

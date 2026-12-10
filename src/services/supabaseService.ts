@@ -22,6 +22,7 @@ import {
   WEEK_TYPES,
 } from '../lib/constants';
 import { buildRoleGrantRuleSummary, positionToRole } from '../lib/permissions';
+import { withSaveLoader } from '../lib/saveIndicator';
 import { clampStr, formatShortMemberId, generateOpaqueToken, normalizePhone, todayIsoDate } from '../lib/utils';
 import type {
   AssetMaintenance,
@@ -269,7 +270,8 @@ export async function saveChurchSettings(
   data: Partial<ChurchSettings>,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving church settings...', async () => {
+    assertSupabaseConfigured();
   const { error } = await supabase
     .from('church_settings')
     .update(
@@ -306,6 +308,7 @@ export async function saveChurchSettings(
     module: 'Settings',
     recordId: DEFAULT_ASSEMBLY_ID,
     summary: `Updated church settings for ${data.churchName || 'Zion Assembly'}`,
+  });
   });
 }
 
@@ -372,7 +375,8 @@ export async function createOfficerUser(
   input: CreateOfficerUserInput,
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Creating officer account...', async () => {
+    assertSupabaseConfigured();
   if (actor.role !== 'admin') {
     throw new Error('Only System Administrators can create new user accounts.');
   }
@@ -492,6 +496,7 @@ export async function createOfficerUser(
   });
 
   return newUid;
+  });
 }
 
 export async function updateOfficerUserAndRules(
@@ -499,7 +504,8 @@ export async function updateOfficerUserAndRules(
   input: UpdateOfficerUserInput,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving officer permissions...', async () => {
+    assertSupabaseConfigured();
   if (actor.role !== 'admin') {
     throw new Error('Only System Administrators can edit user accounts and rules.');
   }
@@ -568,6 +574,7 @@ export async function updateOfficerUserAndRules(
     recordId: targetUser.uid,
     summary: `Updated ${targetUser.email} -> ${input.position} (${input.role}, active=${Boolean(input.active)}, customRules=${ruleSummary.useCustomRules})`,
   });
+  });
 }
 
 export async function setCurrentAdminPassword(
@@ -575,7 +582,8 @@ export async function setCurrentAdminPassword(
   actor: UserProfile,
   currentPassword?: string
 ): Promise<'created' | 'updated'> {
-  if (actor.role !== 'admin') {
+  return withSaveLoader('Updating admin password...', async () => {
+    if (actor.role !== 'admin') {
     throw new Error('Only System Administrators can configure Administrator credentials.');
   }
   if (!newPassword || newPassword.length < 8) {
@@ -624,13 +632,15 @@ export async function setCurrentAdminPassword(
   });
 
   return outcome;
+  });
 }
 
 export async function sendOfficerPasswordReset(
   targetEmail: string,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Sending password reset...', async () => {
+    assertSupabaseConfigured();
   if (actor.role !== 'admin') {
     throw new Error('Only System Administrators can send password reset emails.');
   }
@@ -654,6 +664,7 @@ export async function sendOfficerPasswordReset(
     module: 'Users',
     summary: `Sent password reset email to ${cleanEmail}`,
   });
+  });
 }
 
 export async function assignUserRole(
@@ -662,7 +673,8 @@ export async function assignUserRole(
   active: boolean,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving role assignment...', async () => {
+    assertSupabaseConfigured();
   const ruleSummary = buildRoleGrantRuleSummary(newRole, targetUser.customPermissions);
   const ts = nowIso();
 
@@ -704,6 +716,7 @@ export async function assignUserRole(
     module: 'Users',
     recordId: targetUser.uid,
     summary: `Assigned role "${newRole}" (active=${active}) to ${targetUser.email}`,
+  });
   });
 }
 
@@ -755,7 +768,8 @@ export async function createMember(
   >,
   actor: UserProfile
 ): Promise<{ id: string; membershipNumber: string }> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving member record...', async () => {
+    assertSupabaseConfigured();
   const firstName = clampStr(input.firstName, 80);
   const surname = clampStr(input.surname, 80);
   if (!firstName || !surname) {
@@ -905,6 +919,7 @@ export async function createMember(
   });
 
   return { id, membershipNumber };
+  });
 }
 
 export async function updateMember(
@@ -914,7 +929,8 @@ export async function updateMember(
   actor: UserProfile,
   statusChangeReason?: string
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving member updates...', async () => {
+    assertSupabaseConfigured();
   const firstName = updates.firstName ?? existingMember.firstName;
   const middleName = updates.middleName ?? existingMember.middleName;
   const surname = updates.surname ?? existingMember.surname;
@@ -1095,6 +1111,7 @@ export async function updateMember(
     module: 'Members',
     recordId: memberId,
     summary: `Updated member profile ${fullName} (${existingMember.membershipNumber})`,
+  });
   });
 }
 
@@ -1389,7 +1406,8 @@ export async function createConvert(
   input: Omit<NewConvert, 'id' | 'assemblyId' | 'createdByUid' | 'createdAt' | 'updatedAt'>,
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving new convert...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('cnv');
   const ts = nowIso();
   const { error } = await supabase.from('converts').insert(
@@ -1426,6 +1444,7 @@ export async function createConvert(
     summary: `Registered new convert ${input.fullName}`,
   });
   return id;
+  });
 }
 
 export async function addConvertFollowUp(
@@ -1436,7 +1455,8 @@ export async function addConvertFollowUp(
   >,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving follow-up record...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('cfu');
   const { error } = await supabase.from('convert_followups').insert(
     toSnakeRow({
@@ -1456,6 +1476,7 @@ export async function addConvertFollowUp(
   if (error) {
     handleSupabaseError(error, OperationType.CREATE, `convert_followups/${id}`);
   }
+  });
 }
 
 export async function getConvertFollowUps(convertId: string): Promise<ConvertFollowUp[]> {
@@ -1476,7 +1497,8 @@ export async function convertNewConvertToMember(
   convert: NewConvert,
   actor: UserProfile
 ): Promise<{ memberId: string; membershipNumber: string }> {
-  const parts = convert.fullName.trim().split(/\s+/);
+  return withSaveLoader('Transferring convert to members...', async () => {
+    const parts = convert.fullName.trim().split(/\s+/);
   const firstName = parts[0] || convert.fullName;
   const surname = parts.length > 1 ? parts.slice(1).join(' ') : 'Member';
   const { id: memberId, membershipNumber } = await createMember(
@@ -1527,6 +1549,7 @@ export async function convertNewConvertToMember(
     summary: `Converted ${convert.fullName} into Member ${membershipNumber}`,
   });
   return { memberId, membershipNumber };
+  });
 }
 
 // ------------------------------------------------------------------
@@ -1536,7 +1559,8 @@ export async function createVisitor(
   input: Omit<Visitor, 'id' | 'assemblyId' | 'createdByUid' | 'createdAt' | 'updatedAt'>,
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving visitor record...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('vis');
   const ts = nowIso();
   const { error } = await supabase.from('visitors').insert(
@@ -1575,6 +1599,7 @@ export async function createVisitor(
     summary: `Recorded visitor ${input.fullName}`,
   });
   return id;
+  });
 }
 
 export async function addVisitorFollowUp(
@@ -1586,7 +1611,8 @@ export async function addVisitorFollowUp(
   nextStatus: Visitor['followUpStatus'],
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving visitor follow-up...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('vfu');
   const ts = nowIso();
   const { error: fuErr } = await supabase.from('visitor_followups').insert(
@@ -1624,6 +1650,7 @@ export async function addVisitorFollowUp(
     handleSupabaseError(upErr, OperationType.UPDATE, `visitors/${visitor.id}`);
   }
   emitDataChange('visitors');
+  });
 }
 
 export async function getVisitorFollowUps(visitorId: string): Promise<VisitorFollowUp[]> {
@@ -1644,7 +1671,8 @@ export async function convertVisitorToMember(
   visitor: Visitor,
   actor: UserProfile
 ): Promise<{ memberId: string; membershipNumber: string }> {
-  const parts = visitor.fullName.trim().split(/\s+/);
+  return withSaveLoader('Transferring visitor to members...', async () => {
+    const parts = visitor.fullName.trim().split(/\s+/);
   const firstName = parts[0] || visitor.fullName;
   const surname = parts.length > 1 ? parts.slice(1).join(' ') : 'Member';
   const { id: memberId, membershipNumber } = await createMember(
@@ -1693,6 +1721,7 @@ export async function convertVisitorToMember(
     summary: `Converted visitor ${visitor.fullName} into Member ${membershipNumber}`,
   });
   return { memberId, membershipNumber };
+  });
 }
 
 // ------------------------------------------------------------------
@@ -1702,7 +1731,8 @@ export async function createChildProfile(
   input: Omit<ChildProfile, 'id' | 'assemblyId' | 'archived' | 'createdByUid' | 'createdAt' | 'updatedAt'>,
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving child profile...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('chd');
   const ts = nowIso();
   const { error } = await supabase.from('children').insert(
@@ -1744,24 +1774,27 @@ export async function createChildProfile(
     summary: `Registered child profile ${input.fullName} (${input.classDepartment})`,
   });
   return id;
+  });
 }
 
 export async function incrementChildAttendance(child: ChildProfile): Promise<void> {
-  assertSupabaseConfigured();
-  const { error } = await supabase
-    .from('children')
-    .update(
-      toSnakeRow({
-        attendanceCount: (child.attendanceCount || 0) + 1,
-        updatedAt: nowIso(),
-      })
-    )
-    .eq('id', child.id);
+  return withSaveLoader('Saving child attendance...', async () => {
+    assertSupabaseConfigured();
+    const { error } = await supabase
+      .from('children')
+      .update(
+        toSnakeRow({
+          attendanceCount: (child.attendanceCount || 0) + 1,
+          updatedAt: nowIso(),
+        })
+      )
+      .eq('id', child.id);
 
-  if (error) {
-    handleSupabaseError(error, OperationType.UPDATE, `children/${child.id}`);
-  }
-  emitDataChange('children');
+    if (error) {
+      handleSupabaseError(error, OperationType.UPDATE, `children/${child.id}`);
+    }
+    emitDataChange('children');
+  });
 }
 
 // ------------------------------------------------------------------
@@ -1774,7 +1807,8 @@ export async function createBaptismRecord(
   >,
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving baptism record...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('bap');
   const certificateNumber =
     input.status === 'Baptised' ? await nextSequentialCode('baptisms', 'COP-BAP') : undefined;
@@ -1829,10 +1863,12 @@ export async function createBaptismRecord(
     summary: `Registered baptism record for ${input.candidateName} (${input.status})`,
   });
   return id;
+  });
 }
 
 export async function markBaptismCompleted(record: BaptismRecord, actor: UserProfile): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Updating baptism certificate...', async () => {
+    assertSupabaseConfigured();
   const cert = record.certificateNumber || (await nextSequentialCode('baptisms', 'COP-BAP'));
   const ts = nowIso();
 
@@ -1877,6 +1913,7 @@ export async function markBaptismCompleted(record: BaptismRecord, actor: UserPro
     recordId: record.id,
     summary: `Issued Water Baptism Certificate ${cert} to ${record.candidateName}`,
   });
+  });
 }
 
 // ------------------------------------------------------------------
@@ -1886,7 +1923,8 @@ export async function createAttendanceSession(
   input: { title: string; serviceCategory: string; sessionDate: string; startTime?: string },
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Opening attendance session...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('ses');
   const qrToken = `ZION-${generateOpaqueToken(20)}`;
   const qrExpiresAt = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
@@ -1923,13 +1961,15 @@ export async function createAttendanceSession(
     summary: `Opened attendance session "${input.title}" (${input.sessionDate})`,
   });
   return id;
+  });
 }
 
 export async function closeAttendanceSession(
   session: AttendanceSession,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Closing attendance session...', async () => {
+    assertSupabaseConfigured();
   const { error } = await supabase
     .from('attendance_sessions')
     .update(toSnakeRow({ status: 'Closed', updatedAt: nowIso() }))
@@ -1948,6 +1988,7 @@ export async function closeAttendanceSession(
     recordId: session.id,
     summary: `Closed attendance session "${session.title}"`,
   });
+  });
 }
 
 export async function checkInMemberToSession(params: {
@@ -1957,7 +1998,8 @@ export async function checkInMemberToSession(params: {
   providedQrToken?: string;
   actor: UserProfile;
 }): Promise<{ duplicate: boolean }> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving attendance check-in...', async () => {
+    assertSupabaseConfigured();
   const { session, member, method, providedQrToken, actor } = params;
   if (session.status !== 'Open') {
     throw new Error('Attendance session is closed.');
@@ -2014,6 +2056,7 @@ export async function checkInMemberToSession(params: {
 
   emitDataChange('attendance_records', 'attendance_sessions');
   return { duplicate: false };
+  });
 }
 
 export async function correctAttendanceRecord(
@@ -2022,7 +2065,8 @@ export async function correctAttendanceRecord(
   reason: string,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving attendance correction...', async () => {
+    assertSupabaseConfigured();
   if (reason.trim().length < 3) {
     throw new Error('A correction reason (at least 3 characters) is required.');
   }
@@ -2052,6 +2096,7 @@ export async function correctAttendanceRecord(
     recordId: record.id,
     summary: `Corrected ${record.memberName} from ${record.status} to ${newStatus}: ${reason}`,
   });
+  });
 }
 
 // ------------------------------------------------------------------
@@ -2065,7 +2110,8 @@ export async function saveIncomeCategories(
   categories: IncomeCategoryOption[],
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving income categories...', async () => {
+    assertSupabaseConfigured();
   const cleaned = categories
     .map((c) => ({
       label: clampStr(c.label.trim(), 80),
@@ -2101,6 +2147,7 @@ export async function saveIncomeCategories(
     module: 'Finance',
     recordId: DEFAULT_ASSEMBLY_ID,
     summary: `Updated income categories list (${cleaned.length} active categories)`,
+  });
   });
 }
 
@@ -2224,7 +2271,8 @@ export async function postIncomeReceipt(
   input: IncomeReceiptInput,
   actor: UserProfile
 ): Promise<{ receiptNumber: string; entryNumber: string; transactionId: string }> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving income receipt...', async () => {
+    assertSupabaseConfigured();
   const {
     normalizedItems,
     totalAmount,
@@ -2311,6 +2359,7 @@ export async function postIncomeReceipt(
     summary: `Posted ${receiptNumber} (${summaryCategory}${contextParen}) for GHS ${totalAmount.toFixed(2)} via ${entryNumber}`,
   });
   return { receiptNumber, entryNumber, transactionId: txId };
+  });
 }
 
 export async function updateIncomeReceipt(
@@ -2318,7 +2367,8 @@ export async function updateIncomeReceipt(
   input: IncomeReceiptInput,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Updating income receipt...', async () => {
+    assertSupabaseConfigured();
   if (existingTx.status !== 'Posted') {
     throw new Error('Only Posted income receipts can be edited.');
   }
@@ -2389,13 +2439,15 @@ export async function updateIncomeReceipt(
     recordId: existingTx.id,
     summary: `Updated ${existingTx.receiptNumber} (${summaryCategory}${contextParen}) to GHS ${totalAmount.toFixed(2)}`,
   });
+  });
 }
 
 export async function deleteIncomeReceipt(
   tx: FinanceTransaction,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Removing income receipt...', async () => {
+    assertSupabaseConfigured();
   const { error: txErr } = await supabase.from('transactions').delete().eq('id', tx.id);
   if (txErr) {
     handleSupabaseError(txErr, OperationType.DELETE, `transactions/${tx.id}`);
@@ -2414,6 +2466,7 @@ export async function deleteIncomeReceipt(
     module: 'Finance',
     recordId: tx.id,
     summary: `Deleted Income Receipt ${tx.receiptNumber} (${tx.category}) for GHS ${tx.amount.toFixed(2)}`,
+  });
   });
 }
 
@@ -2618,7 +2671,8 @@ export async function createPaymentVoucher(
   entryNumber?: string;
   status: 'draft' | 'submitted' | 'posted';
 }> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving payment voucher...', async () => {
+    assertSupabaseConfigured();
   const {
     payeeName,
     chequeNumber,
@@ -2738,6 +2792,7 @@ export async function createPaymentVoucher(
     summary: `Created ${status} payment voucher ${voucherNumber} (${normalizedItems.length} ${normalizedItems.length === 1 ? 'entry' : 'entries'}) for ${payeeName}${chequeNumber ? ` · Chq #${chequeNumber}` : ''} (GHS ${totalAmount.toFixed(2)})`,
   });
   return { id, voucherNumber, status };
+  });
 }
 
 export async function updatePaymentVoucher(
@@ -2746,7 +2801,8 @@ export async function updatePaymentVoucher(
   actor: UserProfile,
   accounts: ChartAccount[] = []
 ): Promise<{ entryNumber?: string; status: 'draft' | 'submitted' | 'posted' }> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Updating payment voucher...', async () => {
+    assertSupabaseConfigured();
   if (existingVoucher.status !== 'draft') {
     throw new Error('Only Draft payment vouchers can be edited.');
   }
@@ -2863,6 +2919,7 @@ export async function updatePaymentVoucher(
     summary: `Updated draft voucher ${existingVoucher.voucherNumber} (${normalizedItems.length} entries, GHS ${totalAmount.toFixed(2)})`,
   });
   return { status };
+  });
 }
 
 export async function updatePostedPaymentVoucher(
@@ -2871,7 +2928,8 @@ export async function updatePostedPaymentVoucher(
   actor: UserProfile,
   accounts: ChartAccount[] = []
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Updating posted voucher...', async () => {
+    assertSupabaseConfigured();
   if (existingVoucher.status !== 'posted') {
     throw new Error('Only Posted payment vouchers can be updated with this operation.');
   }
@@ -2952,13 +3010,15 @@ export async function updatePostedPaymentVoucher(
     recordId: existingVoucher.id,
     summary: `Edited posted voucher ${existingVoucher.voucherNumber} (${payeeName}, GHS ${totalAmount.toFixed(2)})`,
   });
+  });
 }
 
 export async function deletePaymentVoucher(
   voucher: PaymentVoucher,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Deleting payment voucher...', async () => {
+    assertSupabaseConfigured();
   if (voucher.status === 'reversed') {
     throw new Error('Reversed payment vouchers cannot be deleted.');
   }
@@ -2979,6 +3039,7 @@ export async function deletePaymentVoucher(
     recordId: voucher.id,
     summary: `Deleted ${voucher.status} payment voucher ${voucher.voucherNumber} (${voucher.payeeName}, GHS ${voucher.amount.toFixed(2)})`,
   });
+  });
 }
 
 export async function deleteTithesExpenseItem(
@@ -2987,7 +3048,8 @@ export async function deleteTithesExpenseItem(
   actor: UserProfile,
   accounts: ChartAccount[] = []
 ): Promise<void> {
-  const existingItems: PaymentVoucherItem[] =
+  return withSaveLoader('Removing tithes expense...', async () => {
+    const existingItems: PaymentVoucherItem[] =
     voucher.items && voucher.items.length > 0
       ? voucher.items
       : [
@@ -3023,13 +3085,15 @@ export async function deleteTithesExpenseItem(
     actor,
     accounts
   );
+  });
 }
 
 export async function submitPaymentVoucher(
   voucher: PaymentVoucher,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Submitting voucher...', async () => {
+    assertSupabaseConfigured();
   const { error } = await supabase
     .from('payment_vouchers')
     .update(toSnakeRow({ status: 'submitted', updatedAt: nowIso() }))
@@ -3047,13 +3111,15 @@ export async function submitPaymentVoucher(
     recordId: voucher.id,
     summary: `Submitted ${voucher.voucherNumber} for approval`,
   });
+  });
 }
 
 export async function approvePaymentVoucher(
   voucher: PaymentVoucher,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Approving payment voucher...', async () => {
+    assertSupabaseConfigured();
   if (voucher.submittedByUid === actor.uid && actor.role !== 'admin') {
     throw new Error(
       'Separation of duties violation: A second authorized officer must approve this voucher.'
@@ -3084,6 +3150,7 @@ export async function approvePaymentVoucher(
     recordId: voucher.id,
     summary: `Approved payment voucher ${voucher.voucherNumber} for GHS ${voucher.amount.toFixed(2)}`,
   });
+  });
 }
 
 export async function approveAndPostPaymentVoucher(
@@ -3091,7 +3158,8 @@ export async function approveAndPostPaymentVoucher(
   accounts: ChartAccount[],
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Posting payment voucher...', async () => {
+    assertSupabaseConfigured();
   if (voucher.status !== 'submitted') {
     throw new Error('Only submitted payment vouchers can be approved and posted.');
   }
@@ -3167,6 +3235,7 @@ export async function approveAndPostPaymentVoucher(
     summary: `Approved & posted ${voucher.voucherNumber} (${voucherItems.length} debit ${voucherItems.length === 1 ? 'line' : 'lines'}${chequeTag}) to ledger via ${entryNumber}`,
   });
   return entryNumber;
+  });
 }
 
 export async function rejectPaymentVoucher(
@@ -3174,7 +3243,8 @@ export async function rejectPaymentVoucher(
   reason: string,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Updating voucher status...', async () => {
+    assertSupabaseConfigured();
   if (reason.trim().length < 3) {
     throw new Error('Rejection reason must be at least 3 characters.');
   }
@@ -3202,6 +3272,7 @@ export async function rejectPaymentVoucher(
     recordId: voucher.id,
     summary: `Rejected ${voucher.voucherNumber}: ${reason}`,
   });
+  });
 }
 
 export async function postApprovedVoucherToJournal(
@@ -3209,7 +3280,8 @@ export async function postApprovedVoucherToJournal(
   accounts: ChartAccount[],
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Posting voucher to ledger...', async () => {
+    assertSupabaseConfigured();
   if (voucher.status !== 'approved') {
     throw new Error('Only approved payment vouchers can be posted to the double-entry ledger.');
   }
@@ -3278,6 +3350,7 @@ export async function postApprovedVoucherToJournal(
     summary: `Posted ${voucher.voucherNumber} (${voucherItems.length} debit ${voucherItems.length === 1 ? 'line' : 'lines'}${chequeTag}) to ledger via ${entryNumber}`,
   });
   return entryNumber;
+  });
 }
 
 export async function reverseJournalEntry(
@@ -3294,7 +3367,8 @@ export async function reverseJournalEntry(
   reason: string,
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Reversing journal entry...', async () => {
+    assertSupabaseConfigured();
   const revNumber = await nextSequentialCode('journals', 'REV');
   const revId = makeId('rev');
   const ts = nowIso();
@@ -3362,13 +3436,15 @@ export async function reverseJournalEntry(
     summary: `Reversed ${originalEntry.entryNumber} via ${revNumber}: ${reason}`,
   });
   return revNumber;
+  });
 }
 
 export async function createBankDeposit(
   input: Omit<BankDeposit, 'id' | 'assemblyId' | 'recordedByUid' | 'createdAt' | 'updatedAt'>,
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving bank deposit...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('dep');
   const ts = nowIso();
   const { error } = await supabase.from('bank_deposits').insert(
@@ -3393,13 +3469,15 @@ export async function createBankDeposit(
   }
   emitDataChange('bank_deposits');
   return id;
+  });
 }
 
 export async function toggleDepositReconciled(
   deposit: BankDeposit,
   actor: UserProfile
 ): Promise<void> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Updating deposit reconciliation...', async () => {
+    assertSupabaseConfigured();
   const next = !deposit.reconciled;
   const { error } = await supabase
     .from('bank_deposits')
@@ -3425,13 +3503,15 @@ export async function toggleDepositReconciled(
     recordId: deposit.id,
     summary: `Marked deposit ${deposit.slipReference} as ${next ? 'Reconciled' : 'Unreconciled'}`,
   });
+  });
 }
 
 export async function createBudgetAllocation(
   input: Omit<BudgetAllocation, 'id' | 'assemblyId' | 'createdByUid' | 'createdAt' | 'updatedAt'>,
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving budget allocation...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('bdg');
   const ts = nowIso();
   const { error } = await supabase.from('budgets').insert(
@@ -3455,6 +3535,7 @@ export async function createBudgetAllocation(
   }
   emitDataChange('budgets');
   return id;
+  });
 }
 
 // ------------------------------------------------------------------
@@ -3467,7 +3548,8 @@ export async function createAsset(
   >,
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving church asset...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('ast');
   const assetCode = await nextSequentialCode('assets', 'AST-ZION');
   const ts = nowIso();
@@ -3508,6 +3590,7 @@ export async function createAsset(
     summary: `Registered asset ${assetCode} (${input.name})`,
   });
   return id;
+  });
 }
 
 export async function addAssetMaintenance(
@@ -3518,7 +3601,8 @@ export async function addAssetMaintenance(
   >,
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Saving maintenance record...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('mnt');
   const ts = nowIso();
   const { error } = await supabase.from('asset_maintenance').insert(
@@ -3553,6 +3637,7 @@ export async function addAssetMaintenance(
     summary: `Logged ${input.maintenanceType} for ${asset.assetCode} (GHS ${Number(input.cost).toFixed(2)})`,
   });
   return id;
+  });
 }
 
 // ------------------------------------------------------------------
@@ -3565,7 +3650,8 @@ export async function createSmsCampaign(
   >,
   actor: UserProfile
 ): Promise<string> {
-  assertSupabaseConfigured();
+  return withSaveLoader('Sending & saving SMS campaign...', async () => {
+    assertSupabaseConfigured();
   const id = makeId('sms');
   const ts = nowIso();
   const { error } = await supabase.from('sms_campaigns').insert(
@@ -3604,12 +3690,14 @@ export async function createSmsCampaign(
     summary: `Created SMS campaign "${input.title}" for ${input.recipientCount} recipients (${input.status})`,
   });
   return id;
+  });
 }
 
 export async function seedSampleAssemblyData(actor: UserProfile): Promise<void> {
-  if (actor.role !== 'admin') {
-    throw new Error('Only Administrators can seed initial assembly records.');
-  }
+  return withSaveLoader('Loading sample assembly data...', async () => {
+    if (actor.role !== 'admin') {
+      throw new Error('Only Administrators can seed initial assembly records.');
+    }
 
   const sampleMembers: Array<
     Omit<
@@ -3900,4 +3988,5 @@ export async function seedSampleAssemblyData(actor: UserProfile): Promise<void> 
     },
     actor
   );
+  });
 }

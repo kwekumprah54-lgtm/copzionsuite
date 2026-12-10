@@ -35,6 +35,7 @@ import { SYSTEM_LOGO_URL } from '../lib/constants';
 import { hasPermission, ROLE_LABELS } from '../lib/permissions';
 import { calculateAge, formatShortMemberId, todayIsoDate, triggerProfilePrint } from '../lib/utils';
 import { Modal, primaryBtnClass, secondaryBtnClass } from './ui/Primitives';
+import { BrandLogoLoader } from './GlobalSaveOverlay';
 import type { ModuleKey } from '../types';
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
@@ -88,7 +89,7 @@ export function Layout({
   children: React.ReactNode;
 }) {
   const { profile, settings, signOut } = useAuth();
-  const { members } = useData();
+  const { members, loadingData } = useData();
   const { isDark, toggleTheme } = useTheme();
   const prefersReduced = useReducedMotion();
 
@@ -417,15 +418,34 @@ export function Layout({
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
           <AnimatePresence mode="wait">
-            <motion.div
-              key={activeModule}
-              initial={prefersReduced ? false : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-              transition={{ duration: 0.16, ease: EASE_OUT }}
-            >
-              {children}
-            </motion.div>
+            {loadingData ? (
+              <motion.div
+                key="workspace-loading"
+                initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.16, ease: EASE_OUT }}
+                className="min-h-[60vh] flex items-center justify-center"
+              >
+                <div className="surface-card px-8 py-7 max-w-xs w-full">
+                  <BrandLogoLoader
+                    size="lg"
+                    label="Loading Assembly Workspace..."
+                    subtitle="Syncing congregation & treasury records"
+                  />
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div
+                key={activeModule}
+                initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.16, ease: EASE_OUT }}
+              >
+                {children}
+              </motion.div>
+            )}
           </AnimatePresence>
         </main>
       </div>
