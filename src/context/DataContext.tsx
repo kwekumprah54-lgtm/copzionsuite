@@ -2,11 +2,13 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { DEFAULT_ASSEMBLY_ID, DEFAULT_CHART_OF_ACCOUNTS } from '../lib/constants';
 import { hasPermission } from '../lib/permissions';
+import { getSaveIndicatorState } from '../lib/saveIndicator';
 import { formatMemberFullName, formatShortMemberId } from '../lib/utils';
 import {
   fromSnakeRows,
   shortenStoredMemberIds,
   subscribeDataChanges,
+  subscribeMemberOptimistic,
   syncAllMemberPortalProfiles,
 } from '../services/supabaseService';
 import { useAuth } from './AuthContext';
@@ -80,6 +82,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const portalSyncSessionAssemblyRef = useRef<string>('');
   const lastMemberIdShortenSigRef = useRef<string>('');
   const lastAttendanceIdShortenSigRef = useRef<string>('');
+  const lastLocalEmitAtRef = useRef<Map<string, number>>(new Map());
   const canEditMembers = Boolean(
     profile &&
       profile.active &&
@@ -148,8 +151,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           if (lastMemberIdShortenSigRef.current !== sig) {
             lastMemberIdShortenSigRef.current = sig;
             window.setTimeout(() => {
-              void shortenStoredMemberIds(rawMembers);
-            }, 350);
+              if (getSaveIndicatorState().activeCount === 0) {
+                void shortenStoredMemberIds(rawMembers);
+              }
+            }, 1500);
           }
         }
         setter(
@@ -171,8 +176,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           if (lastAttendanceIdShortenSigRef.current !== sig) {
             lastAttendanceIdShortenSigRef.current = sig;
             window.setTimeout(() => {
-              void shortenStoredMemberIds([], rawAttendance);
-            }, 350);
+              if (getSaveIndicatorState().activeCount === 0) {
+                void shortenStoredMemberIds([], rawAttendance);
+              }
+            }, 1500);
           }
         }
         setter(
@@ -329,6 +336,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
     let cancelled = false;
     let secondaryTimer: number | undefined;
+    let membersRefreshTimer: number | undefined;
+    const realtimeTimers = new Map<string, number>();
     setLoadingData(true);
 
     void refreshPhaseTables('core').finally(() => {
@@ -342,9 +351,51 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       }, 25);
     });
 
+    // Apply single-member creates, edits, and deletes immediately in memory without waiting for a full table reload
+    const unsubOptimistic = subscribeMemberOptimistic((event) => {
+      if (cancelled) return;
+      if (event.type === 'delete') {
+        setMembers((prev) => prev.filter((m) => m.id !== event.memberId));
+        return;
+      }
+      const normalized: Member = {
+        ...event.member,
+        membershipNumber: formatShortMemberId(event.member.membershipNumber),
+        fullName: formatMemberFullName(event.member),
+      };
+      setMembers((prev) => {
+        const idx = prev.findIndex((m) => m.id === normalized.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = normalized;
+          return next;
+        }
+        return [normalized, ...prev];
+      });
+    });
+
     // Immediate UI updates whenever any local service writes to a table
     const unsubLocal = subscribeDataChanges((tables) => {
-      void refreshSpecificTables(tables);
+      const now = Date.now();
+      for (const table of tables) {
+        lastLocalEmitAtRef.current.set(table, now);
+      }
+      const nonMemberTables = tables.filter((t) => t !== 'members');
+      if (nonMemberTables.length > 0) {
+        void refreshSpecificTables(nonMemberTables);
+      }
+      if (tables.includes('members')) {
+        if (membersRefreshTimer !== undefined) {
+          window.clearTimeout(membersRefreshTimer);
+        }
+        // Coalesce heavy members table re-fetches; UI already updated optimistically
+        membersRefreshTimer = window.setTimeout(() => {
+          membersRefreshTimer = undefined;
+          if (!cancelled && getSaveIndicatorState().activeCount === 0) {
+            void refreshSpecificTables(['members']);
+          }
+        }, 1200);
+      }
     });
 
     // Live cross-tab / multi-officer synchronization via Supabase Realtime
@@ -379,7 +430,21 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         'postgres_changes',
         { event: '*', schema: 'public', table },
         () => {
-          void refreshSpecificTables([table]);
+          const lastLocalAt = lastLocalEmitAtRef.current.get(table) ?? 0;
+          if (Date.now() - lastLocalAt < 4000) {
+            return;
+          }
+          const existingTimer = realtimeTimers.get(table);
+          if (existingTimer !== undefined) {
+            window.clearTimeout(existingTimer);
+          }
+          const timerId = window.setTimeout(() => {
+            realtimeTimers.delete(table);
+            if (!cancelled) {
+              void refreshSpecificTables([table]);
+            }
+          }, 300);
+          realtimeTimers.set(table, timerId);
         }
       );
     }
@@ -390,6 +455,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       if (secondaryTimer !== undefined) {
         window.clearTimeout(secondaryTimer);
       }
+      if (membersRefreshTimer !== undefined) {
+        window.clearTimeout(membersRefreshTimer);
+      }
+      realtimeTimers.forEach((timerId) => window.clearTimeout(timerId));
+      realtimeTimers.clear();
+      unsubOptimistic();
       unsubLocal();
       void supabase.removeChannel(channel);
     };
@@ -435,12 +506,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     }
 
     const timer = window.setTimeout(() => {
+      if (getSaveIndicatorState().activeCount > 0) return;
       lastPortalSyncSigRef.current = sig;
       portalSyncSessionAssemblyRef.current = assemblyName;
       void syncAllMemberPortalProfiles(members, assemblyName).then(() => {
         writePortalSyncSig(sig);
       });
-    }, 3500);
+    }, 4500);
 
     return () => window.clearTimeout(timer);
   }, [profile, members, settings?.churchName]);

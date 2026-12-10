@@ -19,7 +19,7 @@ interface SaveStackEntry {
   watchdogTimer: number;
 }
 
-const DEFAULT_SAVE_TIMEOUT_MS = 45000;
+const DEFAULT_SAVE_TIMEOUT_MS = 50000;
 
 const listeners = new Set<SaveListener>();
 const stack: SaveStackEntry[] = [];
@@ -117,7 +117,7 @@ function completeSave(id: number, succeeded: boolean) {
   }
 
   const elapsed = Date.now() - savingStartedAt;
-  const remainingMinSpinMs = Math.max(0, 220 - elapsed);
+  const remainingMinSpinMs = Math.max(0, 120 - elapsed);
   const savedLabel = completedLabel.replace(/\.+$/, '');
 
   const enterSavedPhase = () => {
@@ -135,7 +135,7 @@ function completeSave(id: number, succeeded: boolean) {
           activeCount: 0,
         });
       }
-    }, 600);
+    }, 450);
   };
 
   if (remainingMinSpinMs > 0) {

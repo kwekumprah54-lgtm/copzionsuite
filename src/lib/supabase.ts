@@ -30,31 +30,24 @@ export const isSupabaseConfigured =
 const FALLBACK_URL = 'https://placeholder.supabase.co';
 const FALLBACK_KEY = 'placeholder-anon-key';
 
-// Deadlock-free in-process lock replacing navigator.locks (which can stall in iframes/multi-tab reloads)
-const authLockQueues = new Map<string, Promise<unknown>>();
-function inProcessAuthLock<R>(
-  name: string,
-  _acquireTimeout: number,
-  fn: () => Promise<R>
-): Promise<R> {
-  const prev = authLockQueues.get(name) ?? Promise.resolve();
-  const next = prev.catch(() => undefined).then(() => fn());
-  const marker = next.catch(() => undefined);
-  authLockQueues.set(name, marker);
-  void marker.finally(() => {
-    if (authLockQueues.get(name) === marker) {
-      authLockQueues.delete(name);
-    }
-  });
-  return next;
-}
+const FETCH_TIMEOUT_MS = 40000;
 
 function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   if (init?.signal) {
     return fetch(input, init);
   }
   const controller = new AbortController();
-  const timer = globalThis.setTimeout(() => controller.abort(), 30000);
+  const timer = globalThis.setTimeout(() => {
+    const timeoutErr = new Error(
+      'Request timed out while contacting the database. Please check your internet connection and try again.'
+    );
+    timeoutErr.name = 'TimeoutError';
+    try {
+      controller.abort(timeoutErr);
+    } catch {
+      controller.abort();
+    }
+  }, FETCH_TIMEOUT_MS);
   return fetch(input, { ...init, signal: controller.signal }).finally(() => {
     globalThis.clearTimeout(timer);
   });
@@ -68,7 +61,6 @@ export const supabase: SupabaseClient = createClient(
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
-      lock: inProcessAuthLock,
     },
     global: {
       fetch: fetchWithTimeout,
@@ -122,17 +114,35 @@ export function handleSupabaseError(
     errObj?.message || (error instanceof Error ? error.message : String(error));
   const code = errObj?.code || '';
 
+  const lower = rawMessage.toLowerCase();
+  if (
+    lower.includes('aborterror') ||
+    lower.includes('signal is aborted') ||
+    lower.includes('timeouterror') ||
+    lower.includes('timed out')
+  ) {
+    throw new Error(
+      'Saving took too long due to a slow or interrupted network connection. Please check your connection and try again.'
+    );
+  }
+
+  if (lower.includes('failed to fetch') || lower.includes('networkerror')) {
+    throw new Error(
+      'Unable to reach the database right now. Please check your internet connection and try again.'
+    );
+  }
+
   if (
     code === '42501' ||
-    rawMessage.toLowerCase().includes('row-level security') ||
-    rawMessage.toLowerCase().includes('permission denied')
+    lower.includes('row-level security') ||
+    lower.includes('permission denied')
   ) {
     throw new Error(
       `Missing or insufficient permissions for ${operationType.toUpperCase()} on ${path}. Please verify your assigned role and Supabase Row Level Security policies.`
     );
   }
 
-  if (code === '42P01' || rawMessage.toLowerCase().includes('does not exist')) {
+  if (code === '42P01' || lower.includes('does not exist')) {
     throw new Error(
       `Database table or function for "${path}" was not found. Please run supabase/schema.sql in your Supabase SQL Editor.`
     );

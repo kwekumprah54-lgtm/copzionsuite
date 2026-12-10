@@ -286,7 +286,7 @@ function normalizePhotoMatchKey(value: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
-const MAX_PHOTO_DATA_URL_LENGTH = 120000;
+const MAX_PHOTO_DATA_URL_LENGTH = 65000;
 
 function compressProfileImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -306,10 +306,10 @@ function compressProfileImage(file: File): Promise<string> {
       img.onerror = () => reject(new Error('Unsupported or corrupted image file.'));
       img.onload = () => {
         const attempts: Array<{ maxDim: number; quality: number }> = [
-          { maxDim: 512, quality: 0.78 },
-          { maxDim: 480, quality: 0.72 },
-          { maxDim: 400, quality: 0.66 },
-          { maxDim: 340, quality: 0.6 },
+          { maxDim: 400, quality: 0.72 },
+          { maxDim: 340, quality: 0.65 },
+          { maxDim: 280, quality: 0.58 },
+          { maxDim: 220, quality: 0.52 },
         ];
 
         for (const { maxDim, quality } of attempts) {
@@ -596,6 +596,13 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
           type: 'success',
           message: `Updated ${form.firstName} ${form.surname} (${formatShortMemberId(editingMember.membershipNumber)}).`,
         });
+        if (viewingMember?.id === editingMember.id) {
+          setViewingMember({
+            ...editingMember,
+            ...form,
+            fullName: [form.firstName, form.middleName, form.surname].filter(Boolean).join(' ').trim(),
+          });
+        }
       } else {
         const res = await createMember(form, profile);
         setBanner({
@@ -1205,7 +1212,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
           }
           return photos;
         },
-        { timeoutMs: Math.max(30000, validRows.length * 4000) }
+        { timeoutMs: Math.max(50000, validRows.length * 4000) }
       );
       setBanner({
         type: 'success',

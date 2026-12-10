@@ -22,7 +22,7 @@ import {
   WEEK_TYPES,
 } from '../lib/constants';
 import { buildRoleGrantRuleSummary, positionToRole } from '../lib/permissions';
-import { withSaveLoader } from '../lib/saveIndicator';
+import { getSaveIndicatorState, withSaveLoader } from '../lib/saveIndicator';
 import {
   clampStr,
   formatMemberFullName,
@@ -123,6 +123,30 @@ export function emitDataChange(...tables: string[]): void {
   });
 }
 
+export type MemberOptimisticEvent =
+  | { type: 'upsert'; member: Member }
+  | { type: 'delete'; memberId: string };
+
+type MemberOptimisticListener = (event: MemberOptimisticEvent) => void;
+const memberOptimisticListeners = new Set<MemberOptimisticListener>();
+
+export function subscribeMemberOptimistic(listener: MemberOptimisticListener): () => void {
+  memberOptimisticListeners.add(listener);
+  return () => {
+    memberOptimisticListeners.delete(listener);
+  };
+}
+
+export function emitMemberOptimistic(event: MemberOptimisticEvent): void {
+  memberOptimisticListeners.forEach((fn) => {
+    try {
+      fn(event);
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+}
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -132,61 +156,73 @@ export function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
 }
 
+let membersSeqRpcMissing = false;
+
 export async function nextSequentialCode(counterKey: string, prefix: string): Promise<string> {
   assertSupabaseConfigured();
 
-  const rpcPromise = supabase.rpc('next_sequential_code', {
-    p_assembly_id: DEFAULT_ASSEMBLY_ID,
-    p_counter_key: counterKey,
-    p_prefix: prefix,
-  });
+  const canTryRpc = !(counterKey === 'members' && membersSeqRpcMissing);
+  if (canTryRpc) {
+    const rpcPromise = supabase.rpc('next_sequential_code', {
+      p_assembly_id: DEFAULT_ASSEMBLY_ID,
+      p_counter_key: counterKey,
+      p_prefix: prefix,
+    });
 
-  const rpcTimeoutMs = counterKey === 'members' ? 8000 : 18000;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const { data, error } = await Promise.race([
-      rpcPromise,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('Sequence RPC timed out')), rpcTimeoutMs);
-      }),
-    ]);
-    if (error) {
-      throw error;
-    }
-    if (typeof data === 'string' && data.length > 0) {
-      return counterKey === 'members' ? formatShortMemberId(data) : data;
-    }
-  } catch (err) {
-    if (counterKey === 'members') {
-      try {
-        const { data: rows } = await supabase
-          .from('members')
-          .select('membership_number')
-          .eq('assembly_id', DEFAULT_ASSEMBLY_ID)
-          .limit(2000);
-        let maxSeq = 0;
-        for (const row of rows || []) {
-          const short = formatShortMemberId(
-            typeof row.membership_number === 'string' ? row.membership_number : ''
-          );
-          const match = short.match(/^ZA-(\d+)$/i);
-          if (match) {
-            maxSeq = Math.max(maxSeq, Number.parseInt(match[1], 10) || 0);
-          }
+    const rpcTimeoutMs = counterKey === 'members' ? 3500 : 12000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const { data, error } = await Promise.race([
+        rpcPromise,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('Sequence RPC timed out')), rpcTimeoutMs);
+        }),
+      ]);
+      if (error) {
+        const msg = (error.message || '').toLowerCase();
+        if (
+          counterKey === 'members' &&
+          (error.code === 'PGRST202' || error.code === '42883' || msg.includes('could not find'))
+        ) {
+          membersSeqRpcMissing = true;
         }
-        return `${prefix}-${String(maxSeq + 1).padStart(3, '0')}`;
-      } catch {
-        return `${prefix}-${String(Math.floor(100 + Math.random() * 900)).padStart(3, '0')}`;
+        throw error;
       }
+      if (typeof data === 'string' && data.length > 0) {
+        return counterKey === 'members' ? formatShortMemberId(data) : data;
+      }
+    } catch (err) {
+      if (counterKey !== 'members') {
+        handleSupabaseError(err, OperationType.WRITE, `system_counters/${counterKey}`);
+      }
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
-    handleSupabaseError(err, OperationType.WRITE, `system_counters/${counterKey}`);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
   }
 
   if (counterKey === 'members') {
-    return `${prefix}-${String(Math.floor(100 + Math.random() * 900)).padStart(3, '0')}`;
+    try {
+      const { data: rows } = await supabase
+        .from('members')
+        .select('membership_number')
+        .eq('assembly_id', DEFAULT_ASSEMBLY_ID)
+        .limit(2000);
+      let maxSeq = 0;
+      for (const row of rows || []) {
+        const short = formatShortMemberId(
+          typeof row.membership_number === 'string' ? row.membership_number : ''
+        );
+        const match = short.match(/^ZA-(\d+)$/i);
+        if (match) {
+          maxSeq = Math.max(maxSeq, Number.parseInt(match[1], 10) || 0);
+        }
+      }
+      return `${prefix}-${String(maxSeq + 1).padStart(3, '0')}`;
+    } catch {
+      return `${prefix}-${String(Math.floor(100 + Math.random() * 900)).padStart(3, '0')}`;
+    }
   }
+
   const year = new Date().getFullYear();
   return `${prefix}-${year}-${String(Math.floor(1000 + Math.random() * 9000))}`;
 }
@@ -925,6 +961,7 @@ export async function createMember(
     handleSupabaseError(error, OperationType.CREATE, `members/${id}`);
   }
 
+  emitMemberOptimistic({ type: 'upsert', member: memberObj });
   emitDataChange('members');
 
   // Persist secondary history, portal lookup, and audit logs asynchronously so saving finishes immediately
@@ -983,205 +1020,269 @@ export async function updateMember(
 ): Promise<void> {
   return withSaveLoader('Saving member updates...', async () => {
     assertSupabaseConfigured();
-  const firstName = updates.firstName ?? existingMember.firstName;
-  const middleName = updates.middleName ?? existingMember.middleName;
-  const surname = updates.surname ?? existingMember.surname;
-  const title = updates.title ?? existingMember.title;
-  const fullName = [firstName, middleName, surname].filter(Boolean).join(' ').trim();
-  const shortMembershipNumber = formatShortMemberId(existingMember.membershipNumber);
-  const ts = nowIso();
 
-  const photoChanged =
-    updates.photoUrl !== undefined &&
-    (updates.photoUrl || '') !== (existingMember.photoUrl || '');
+    const nextTitle =
+      updates.title !== undefined ? clampStr(updates.title, 24) : clampStr(existingMember.title, 24);
+    const nextFirstName = clampStr(updates.firstName ?? existingMember.firstName, 80);
+    const nextMiddleName =
+      updates.middleName !== undefined
+        ? clampStr(updates.middleName, 80)
+        : clampStr(existingMember.middleName, 80);
+    const nextSurname = clampStr(updates.surname ?? existingMember.surname, 80);
+    const nextFullName = clampStr(
+      [nextFirstName, nextMiddleName, nextSurname].filter(Boolean).join(' ').trim(),
+      200
+    );
+    const shortMembershipNumber = formatShortMemberId(existingMember.membershipNumber);
+    const ts = nowIso();
 
-  const sanitized = toSnakeRow({
-    membershipNumber:
+    const patch: Record<string, unknown> = {};
+    const setIfStrChanged = (
+      key: keyof Member,
+      nextRaw: string | undefined,
+      maxLen = 200
+    ) => {
+      if (nextRaw === undefined) return;
+      const nextVal = clampStr(nextRaw, maxLen);
+      const prevVal = (existingMember[key] as string | undefined) ?? '';
+      if (nextVal !== prevVal) {
+        patch[key] = nextVal;
+      }
+    };
+    const setIfBoolChanged = (key: keyof Member, nextRaw: boolean | undefined) => {
+      if (nextRaw === undefined) return;
+      const nextVal = Boolean(nextRaw);
+      if (nextVal !== Boolean(existingMember[key])) {
+        patch[key] = nextVal;
+      }
+    };
+
+    if (
       shortMembershipNumber &&
       shortMembershipNumber !== '—' &&
       shortMembershipNumber !== existingMember.membershipNumber
-        ? shortMembershipNumber
-        : undefined,
-    title: title ? clampStr(title, 24) : '',
-    firstName: clampStr(firstName, 80),
-    middleName: middleName ? clampStr(middleName, 80) : '',
-    surname: clampStr(surname, 80),
-    fullName: clampStr(fullName, 200),
-    dateOfBirth: updates.dateOfBirth !== undefined ? clampStr(updates.dateOfBirth, 20) : undefined,
-    gender: updates.gender,
-    maritalStatus: updates.maritalStatus,
-    hometown: updates.hometown !== undefined ? clampStr(updates.hometown, 100) : undefined,
-    placeOfBirth: updates.placeOfBirth !== undefined ? clampStr(updates.placeOfBirth, 100) : undefined,
-    occupation: updates.occupation !== undefined ? clampStr(updates.occupation, 120) : undefined,
-    educationLevel: updates.educationLevel,
-    photoUrl: photoChanged ? sanitizePhotoUrl(updates.photoUrl) : undefined,
-    primaryPhone: updates.primaryPhone ? sanitizeMemberPhone(updates.primaryPhone, true) : undefined,
-    alternativePhone:
-      updates.alternativePhone !== undefined
-        ? sanitizeMemberPhone(updates.alternativePhone, false) || ''
-        : undefined,
-    email: updates.email !== undefined ? clampStr(updates.email, 160) : undefined,
-    gpsAddress: updates.gpsAddress !== undefined ? clampStr(updates.gpsAddress, 40) : undefined,
-    houseNumber: updates.houseNumber !== undefined ? clampStr(updates.houseNumber, 40) : undefined,
-    residentialAddress:
-      updates.residentialAddress !== undefined ? clampStr(updates.residentialAddress, 240) : undefined,
-    suburb: updates.suburb !== undefined ? clampStr(updates.suburb, 100) : undefined,
-    streetName: updates.streetName !== undefined ? clampStr(updates.streetName, 120) : undefined,
-    emergencyContactName:
-      updates.emergencyContactName !== undefined ? clampStr(updates.emergencyContactName, 120) : undefined,
-    emergencyContactPhone:
-      updates.emergencyContactPhone !== undefined
-        ? sanitizeMemberPhone(updates.emergencyContactPhone, false) || ''
-        : undefined,
-    emergencyContactRelationship:
-      updates.emergencyContactRelationship !== undefined
-        ? clampStr(updates.emergencyContactRelationship, 60)
-        : undefined,
-    officerClass: updates.officerClass,
-    shepherdingGroup:
-      updates.shepherdingGroup !== undefined ? clampStr(updates.shepherdingGroup, 100) : undefined,
-    ministry: updates.ministry !== undefined ? clampStr(updates.ministry, 80) : undefined,
-    waterBaptised: updates.waterBaptised,
-    waterBaptismDate:
-      updates.waterBaptismDate !== undefined ? clampStr(updates.waterBaptismDate, 20) : undefined,
-    baptismMinister:
-      updates.baptismMinister !== undefined ? clampStr(updates.baptismMinister, 120) : undefined,
-    baptismDistrict:
-      updates.baptismDistrict !== undefined ? clampStr(updates.baptismDistrict, 100) : undefined,
-    holySpiritBaptised: updates.holySpiritBaptised,
-    holySpiritBaptismDate:
-      updates.holySpiritBaptismDate !== undefined
-        ? clampStr(updates.holySpiritBaptismDate, 20)
-        : undefined,
-    membershipStatus: updates.membershipStatus,
-    isSuspended: updates.isSuspended,
-    suspensionDate:
-      updates.suspensionDate !== undefined ? clampStr(updates.suspensionDate, 20) : undefined,
-    suspensionReason:
-      updates.suspensionReason !== undefined ? clampStr(updates.suspensionReason, 300) : undefined,
-    suspensionEndDate:
-      updates.suspensionEndDate !== undefined ? clampStr(updates.suspensionEndDate, 20) : undefined,
-    transferDistrict:
-      updates.transferDistrict !== undefined ? clampStr(updates.transferDistrict, 120) : undefined,
-    transferDate:
-      updates.transferDate !== undefined ? clampStr(updates.transferDate, 20) : undefined,
-    transferReason:
-      updates.transferReason !== undefined ? clampStr(updates.transferReason, 300) : undefined,
-    travelDate: updates.travelDate !== undefined ? clampStr(updates.travelDate, 20) : undefined,
-    travelDestination:
-      updates.travelDestination !== undefined ? clampStr(updates.travelDestination, 120) : undefined,
-    travelReason:
-      updates.travelReason !== undefined ? clampStr(updates.travelReason, 300) : undefined,
-    isSchooling: updates.isSchooling,
-    schoolName: updates.schoolName !== undefined ? clampStr(updates.schoolName, 140) : undefined,
-    schoolProgramme:
-      updates.schoolProgramme !== undefined ? clampStr(updates.schoolProgramme, 140) : undefined,
-    schoolStartDate:
-      updates.schoolStartDate !== undefined ? clampStr(updates.schoolStartDate, 20) : undefined,
-    schoolExpectedGraduation:
-      updates.schoolExpectedGraduation !== undefined
-        ? clampStr(updates.schoolExpectedGraduation, 20)
-        : undefined,
-    schoolNotes: updates.schoolNotes !== undefined ? clampStr(updates.schoolNotes, 300) : undefined,
-    onboardingComplete: updates.onboardingComplete,
-    membershipClassCompleted: updates.membershipClassCompleted,
-    notes: updates.notes !== undefined ? clampStr(updates.notes, 1000) : undefined,
-    archived: updates.archived,
-    updatedAt: ts,
-  });
+    ) {
+      patch.membershipNumber = shortMembershipNumber;
+    }
 
-  const { error } = await supabase.from('members').update(sanitized).eq('id', memberId);
-  if (error) {
-    handleSupabaseError(error, OperationType.UPDATE, `members/${memberId}`);
-  }
+    if (updates.title !== undefined && nextTitle !== (existingMember.title ?? '')) {
+      patch.title = nextTitle;
+    }
+    if (updates.firstName !== undefined && nextFirstName !== (existingMember.firstName ?? '')) {
+      patch.firstName = nextFirstName;
+    }
+    if (updates.middleName !== undefined && nextMiddleName !== (existingMember.middleName ?? '')) {
+      patch.middleName = nextMiddleName;
+    }
+    if (updates.surname !== undefined && nextSurname !== (existingMember.surname ?? '')) {
+      patch.surname = nextSurname;
+    }
+    if (nextFullName && nextFullName !== (existingMember.fullName ?? '')) {
+      patch.fullName = nextFullName;
+    }
 
-  const historyEntries: Array<Omit<MemberStatusHistory, 'id' | 'createdAt'>> = [];
-  if (updates.membershipStatus && updates.membershipStatus !== existingMember.membershipStatus) {
-    historyEntries.push({
-      memberId,
-      assemblyId: DEFAULT_ASSEMBLY_ID,
-      changeType: 'Status Change',
-      previousValue: existingMember.membershipStatus,
-      newValue: updates.membershipStatus,
-      reason: statusChangeReason || 'Membership status updated',
-      effectiveDate: todayIsoDate(),
-      recordedByUid: actor.uid,
-      recordedByName: actor.displayName,
-    });
-  }
-  if (updates.isSuspended !== undefined && updates.isSuspended !== existingMember.isSuspended) {
-    historyEntries.push({
-      memberId,
-      assemblyId: DEFAULT_ASSEMBLY_ID,
-      changeType: 'Suspension',
-      previousValue: existingMember.isSuspended ? 'Suspended' : 'Not Suspended',
-      newValue: updates.isSuspended ? 'Suspended' : 'Suspension Lifted',
-      reason: updates.suspensionReason || statusChangeReason || 'Suspension status updated',
-      effectiveDate: updates.suspensionDate || todayIsoDate(),
-      recordedByUid: actor.uid,
-      recordedByName: actor.displayName,
-    });
-  }
-  if (updates.officerClass && updates.officerClass !== existingMember.officerClass) {
-    historyEntries.push({
-      memberId,
-      assemblyId: DEFAULT_ASSEMBLY_ID,
-      changeType: 'Officer Appointment',
-      previousValue: existingMember.officerClass,
-      newValue: updates.officerClass,
-      reason: statusChangeReason || 'Officer classification changed',
-      effectiveDate: todayIsoDate(),
-      recordedByUid: actor.uid,
-      recordedByName: actor.displayName,
-    });
-  }
+    setIfStrChanged('dateOfBirth', updates.dateOfBirth, 20);
+    if (updates.gender !== undefined && updates.gender !== existingMember.gender) {
+      patch.gender = updates.gender;
+    }
+    if (
+      updates.maritalStatus !== undefined &&
+      updates.maritalStatus !== existingMember.maritalStatus
+    ) {
+      patch.maritalStatus = updates.maritalStatus;
+    }
+    setIfStrChanged('hometown', updates.hometown, 100);
+    setIfStrChanged('placeOfBirth', updates.placeOfBirth, 100);
+    setIfStrChanged('occupation', updates.occupation, 120);
+    if (
+      updates.educationLevel !== undefined &&
+      updates.educationLevel !== existingMember.educationLevel
+    ) {
+      patch.educationLevel = updates.educationLevel;
+    }
 
-  emitDataChange('members');
+    const photoChanged =
+      updates.photoUrl !== undefined &&
+      (updates.photoUrl || '') !== (existingMember.photoUrl || '');
+    if (photoChanged) {
+      patch.photoUrl = sanitizePhotoUrl(updates.photoUrl);
+    }
 
-  void Promise.allSettled([
-    historyEntries.length > 0
-      ? supabase.from('member_status_history').insert(
-          historyEntries.map((h) =>
-            toSnakeRow({
-              id: makeId('hist'),
-              ...h,
-              createdAt: ts,
-            })
-          )
-        )
-      : Promise.resolve(),
-    (async () => {
-      try {
-        const assemblyName = await getCurrentAssemblyDisplayName();
-        const mergedMember: Member = {
-          ...existingMember,
-          ...updates,
-          id: memberId,
-          membershipNumber:
-            shortMembershipNumber && shortMembershipNumber !== '—'
-              ? shortMembershipNumber
-              : existingMember.membershipNumber,
-          title: title ? clampStr(title, 24) : '',
-          firstName: clampStr(firstName, 80),
-          middleName: middleName ? clampStr(middleName, 80) : '',
-          surname: clampStr(surname, 80),
-          fullName: clampStr(fullName, 200),
-        };
-        await syncSingleMemberPortalProfile(mergedMember, assemblyName, existingMember);
-      } catch (portalErr) {
-        console.warn('Member portal profile update sync warning:', portalErr);
+    if (updates.primaryPhone !== undefined) {
+      const nextPrimary = sanitizeMemberPhone(updates.primaryPhone, true) || 'N/A';
+      if (nextPrimary !== (existingMember.primaryPhone ?? '')) {
+        patch.primaryPhone = nextPrimary;
       }
-    })(),
-    logAuditEvent({
-      actorUid: actor.uid,
-      actorEmail: actor.email,
-      actorRole: actor.role,
-      action: 'UPDATE_MEMBER',
-      module: 'Members',
-      recordId: memberId,
-      summary: `Updated member profile ${fullName} (${shortMembershipNumber})`,
-    }),
-  ]);
+    }
+    if (updates.alternativePhone !== undefined) {
+      const nextAlt = sanitizeMemberPhone(updates.alternativePhone, false) || '';
+      if (nextAlt !== (existingMember.alternativePhone ?? '')) {
+        patch.alternativePhone = nextAlt;
+      }
+    }
+    setIfStrChanged('email', updates.email, 160);
+    setIfStrChanged('gpsAddress', updates.gpsAddress, 40);
+    setIfStrChanged('houseNumber', updates.houseNumber, 40);
+    setIfStrChanged('residentialAddress', updates.residentialAddress, 240);
+    setIfStrChanged('suburb', updates.suburb, 100);
+    setIfStrChanged('streetName', updates.streetName, 120);
+    setIfStrChanged('emergencyContactName', updates.emergencyContactName, 120);
+    if (updates.emergencyContactPhone !== undefined) {
+      const nextEmergencyPhone = sanitizeMemberPhone(updates.emergencyContactPhone, false) || '';
+      if (nextEmergencyPhone !== (existingMember.emergencyContactPhone ?? '')) {
+        patch.emergencyContactPhone = nextEmergencyPhone;
+      }
+    }
+    setIfStrChanged('emergencyContactRelationship', updates.emergencyContactRelationship, 60);
+
+    if (updates.officerClass !== undefined && updates.officerClass !== existingMember.officerClass) {
+      patch.officerClass = updates.officerClass;
+    }
+    setIfStrChanged('shepherdingGroup', updates.shepherdingGroup, 100);
+    setIfStrChanged('ministry', updates.ministry, 80);
+
+    setIfBoolChanged('waterBaptised', updates.waterBaptised);
+    setIfStrChanged('waterBaptismDate', updates.waterBaptismDate, 20);
+    setIfStrChanged('baptismMinister', updates.baptismMinister, 120);
+    setIfStrChanged('baptismDistrict', updates.baptismDistrict, 100);
+    setIfBoolChanged('holySpiritBaptised', updates.holySpiritBaptised);
+    setIfStrChanged('holySpiritBaptismDate', updates.holySpiritBaptismDate, 20);
+
+    if (
+      updates.membershipStatus !== undefined &&
+      updates.membershipStatus !== existingMember.membershipStatus
+    ) {
+      patch.membershipStatus = updates.membershipStatus;
+    }
+    setIfBoolChanged('isSuspended', updates.isSuspended);
+    setIfStrChanged('suspensionDate', updates.suspensionDate, 20);
+    setIfStrChanged('suspensionReason', updates.suspensionReason, 300);
+    setIfStrChanged('suspensionEndDate', updates.suspensionEndDate, 20);
+    setIfStrChanged('transferDistrict', updates.transferDistrict, 120);
+    setIfStrChanged('transferDate', updates.transferDate, 20);
+    setIfStrChanged('transferReason', updates.transferReason, 300);
+    setIfStrChanged('travelDate', updates.travelDate, 20);
+    setIfStrChanged('travelDestination', updates.travelDestination, 120);
+    setIfStrChanged('travelReason', updates.travelReason, 300);
+    setIfBoolChanged('isSchooling', updates.isSchooling);
+    setIfStrChanged('schoolName', updates.schoolName, 140);
+    setIfStrChanged('schoolProgramme', updates.schoolProgramme, 140);
+    setIfStrChanged('schoolStartDate', updates.schoolStartDate, 20);
+    setIfStrChanged('schoolExpectedGraduation', updates.schoolExpectedGraduation, 20);
+    setIfStrChanged('schoolNotes', updates.schoolNotes, 300);
+    setIfBoolChanged('onboardingComplete', updates.onboardingComplete);
+    setIfBoolChanged('membershipClassCompleted', updates.membershipClassCompleted);
+    setIfStrChanged('notes', updates.notes, 1000);
+    setIfBoolChanged('archived', updates.archived);
+
+    const hasColumnChanges = Object.keys(patch).length > 0;
+    if (!hasColumnChanges && !statusChangeReason?.trim()) {
+      return;
+    }
+
+    if (hasColumnChanges) {
+      patch.updatedAt = ts;
+      const sanitized = toSnakeRow(patch);
+      const { error } = await supabase.from('members').update(sanitized).eq('id', memberId);
+      if (error) {
+        handleSupabaseError(error, OperationType.UPDATE, `members/${memberId}`);
+      }
+    }
+
+    const historyEntries: Array<Omit<MemberStatusHistory, 'id' | 'createdAt'>> = [];
+    if (updates.membershipStatus && updates.membershipStatus !== existingMember.membershipStatus) {
+      historyEntries.push({
+        memberId,
+        assemblyId: DEFAULT_ASSEMBLY_ID,
+        changeType: 'Status Change',
+        previousValue: existingMember.membershipStatus,
+        newValue: updates.membershipStatus,
+        reason: statusChangeReason || 'Membership status updated',
+        effectiveDate: todayIsoDate(),
+        recordedByUid: actor.uid,
+        recordedByName: actor.displayName,
+      });
+    }
+    if (updates.isSuspended !== undefined && updates.isSuspended !== existingMember.isSuspended) {
+      historyEntries.push({
+        memberId,
+        assemblyId: DEFAULT_ASSEMBLY_ID,
+        changeType: 'Suspension',
+        previousValue: existingMember.isSuspended ? 'Suspended' : 'Not Suspended',
+        newValue: updates.isSuspended ? 'Suspended' : 'Suspension Lifted',
+        reason: updates.suspensionReason || statusChangeReason || 'Suspension status updated',
+        effectiveDate: updates.suspensionDate || todayIsoDate(),
+        recordedByUid: actor.uid,
+        recordedByName: actor.displayName,
+      });
+    }
+    if (updates.officerClass && updates.officerClass !== existingMember.officerClass) {
+      historyEntries.push({
+        memberId,
+        assemblyId: DEFAULT_ASSEMBLY_ID,
+        changeType: 'Officer Appointment',
+        previousValue: existingMember.officerClass,
+        newValue: updates.officerClass,
+        reason: statusChangeReason || 'Officer classification changed',
+        effectiveDate: todayIsoDate(),
+        recordedByUid: actor.uid,
+        recordedByName: actor.displayName,
+      });
+    }
+
+    const mergedMember: Member = {
+      ...existingMember,
+      ...updates,
+      id: memberId,
+      membershipNumber:
+        shortMembershipNumber && shortMembershipNumber !== '—'
+          ? shortMembershipNumber
+          : existingMember.membershipNumber,
+      title: nextTitle,
+      firstName: nextFirstName,
+      middleName: nextMiddleName,
+      surname: nextSurname,
+      fullName: nextFullName,
+      updatedAt: ts,
+    };
+
+    if (hasColumnChanges) {
+      emitMemberOptimistic({ type: 'upsert', member: mergedMember });
+      emitDataChange('members');
+    }
+
+    void Promise.allSettled([
+      historyEntries.length > 0
+        ? supabase.from('member_status_history').insert(
+            historyEntries.map((h) =>
+              toSnakeRow({
+                id: makeId('hist'),
+                ...h,
+                createdAt: ts,
+              })
+            )
+          )
+        : Promise.resolve(),
+      hasColumnChanges
+        ? (async () => {
+            try {
+              const assemblyName = await getCurrentAssemblyDisplayName();
+              await syncSingleMemberPortalProfile(mergedMember, assemblyName, existingMember);
+            } catch (portalErr) {
+              console.warn('Member portal profile update sync warning:', portalErr);
+            }
+          })()
+        : Promise.resolve(),
+      logAuditEvent({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'UPDATE_MEMBER',
+        module: 'Members',
+        recordId: memberId,
+        summary: `Updated member profile ${nextFullName} (${shortMembershipNumber})`,
+      }),
+    ]);
   });
 }
 
@@ -1192,38 +1293,28 @@ export async function deleteMember(
   return withSaveLoader('Deleting member record...', async () => {
     assertSupabaseConfigured();
 
-    // Remove linked portal lookup entries and status history first so no orphaned records remain
-    const { error: portalErr } = await supabase
-      .from('member_portal_profiles')
-      .delete()
-      .eq('member_id', member.id);
-    if (portalErr) {
-      console.warn('Member portal profile cleanup warning:', portalErr.message);
-    }
-
-    const { error: histErr } = await supabase
-      .from('member_status_history')
-      .delete()
-      .eq('member_id', member.id);
-    if (histErr) {
-      console.warn('Member status history cleanup warning:', histErr.message);
-    }
-
     const { error } = await supabase.from('members').delete().eq('id', member.id);
     if (error) {
       handleSupabaseError(error, OperationType.DELETE, `members/${member.id}`);
     }
 
+    emitMemberOptimistic({ type: 'delete', memberId: member.id });
     emitDataChange('members');
-    await logAuditEvent({
-      actorUid: actor.uid,
-      actorEmail: actor.email,
-      actorRole: actor.role,
-      action: 'DELETE_MEMBER',
-      module: 'Members',
-      recordId: member.id,
-      summary: `Deleted member ${formatMemberFullName(member)} (${formatShortMemberId(member.membershipNumber)})`,
-    });
+
+    // Clean up portal lookup entries, status history, and audit log in background
+    void Promise.allSettled([
+      supabase.from('member_portal_profiles').delete().eq('member_id', member.id),
+      supabase.from('member_status_history').delete().eq('member_id', member.id),
+      logAuditEvent({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'DELETE_MEMBER',
+        module: 'Members',
+        recordId: member.id,
+        summary: `Deleted member ${formatMemberFullName(member)} (${formatShortMemberId(member.membershipNumber)})`,
+      }),
+    ]);
   });
 }
 
@@ -1460,8 +1551,12 @@ export async function syncAllMemberPortalProfiles(
   }
 
   const allRows = Array.from(rowsByKey.values());
-  const CHUNK_SIZE = 10;
+  const CHUNK_SIZE = 5;
   for (let i = 0; i < allRows.length; i += CHUNK_SIZE) {
+    // Yield if an interactive save starts so background sync never competes with user writes
+    if (getSaveIndicatorState().activeCount > 0) {
+      return;
+    }
     const slice = allRows.slice(i, i + CHUNK_SIZE);
     const { error } = await supabase
       .from('member_portal_profiles')
@@ -1476,7 +1571,9 @@ export async function shortenStoredMemberIds(
   rawMembers: Member[],
   rawAttendance: AttendanceRecord[] = []
 ): Promise<{ membersUpdated: number; attendanceUpdated: number }> {
-  if (!isSupabaseConfigured) return { membersUpdated: 0, attendanceUpdated: 0 };
+  if (!isSupabaseConfigured || getSaveIndicatorState().activeCount > 0) {
+    return { membersUpdated: 0, attendanceUpdated: 0 };
+  }
 
   const usedNumbers = new Set<string>();
   let maxSeq = 0;
@@ -1522,27 +1619,37 @@ export async function shortenStoredMemberIds(
   }
 
   const ts = nowIso();
-  for (const item of memberUpdates) {
-    const { error } = await supabase
-      .from('members')
-      .update(toSnakeRow({ membershipNumber: item.nextNumber, updatedAt: ts }))
-      .eq('id', item.id);
-    if (error) {
-      console.warn(`Member ID shorten warning (${item.id}):`, error.message);
-      continue;
-    }
-    await supabase
-      .from('member_portal_profiles')
-      .update(toSnakeRow({ membershipNumber: item.nextNumber, updatedAt: ts }))
-      .eq('member_id', item.id);
-    await supabase
-      .from('attendance_records')
-      .update(toSnakeRow({ membershipNumber: item.nextNumber, updatedAt: ts }))
-      .eq('member_id', item.id);
+  const BATCH_SIZE = 5;
+  for (let i = 0; i < memberUpdates.length; i += BATCH_SIZE) {
+    if (getSaveIndicatorState().activeCount > 0) break;
+    const batch = memberUpdates.slice(i, i + BATCH_SIZE);
+    await Promise.allSettled(
+      batch.map(async (item) => {
+        const { error } = await supabase
+          .from('members')
+          .update(toSnakeRow({ membershipNumber: item.nextNumber, updatedAt: ts }))
+          .eq('id', item.id);
+        if (error) {
+          console.warn(`Member ID shorten warning (${item.id}):`, error.message);
+          return;
+        }
+        await Promise.allSettled([
+          supabase
+            .from('member_portal_profiles')
+            .update(toSnakeRow({ membershipNumber: item.nextNumber, updatedAt: ts }))
+            .eq('member_id', item.id),
+          supabase
+            .from('attendance_records')
+            .update(toSnakeRow({ membershipNumber: item.nextNumber, updatedAt: ts }))
+            .eq('member_id', item.id),
+        ]);
+      })
+    );
   }
 
   let attendanceUpdated = 0;
   const updatedMemberIds = new Set(memberUpdates.map((u) => u.id));
+  const pendingAttendanceUpdates: Array<{ id: string; preferred: string }> = [];
   for (const rec of rawAttendance) {
     if (updatedMemberIds.has(rec.memberId)) continue;
     const raw = (rec.membershipNumber || '').trim();
@@ -1550,11 +1657,23 @@ export async function shortenStoredMemberIds(
       memberIdToNextNumber.get(rec.memberId) ||
       (raw ? formatShortMemberId(raw) : '');
     if (!preferred || preferred === '—' || raw === preferred) continue;
-    const { error } = await supabase
-      .from('attendance_records')
-      .update(toSnakeRow({ membershipNumber: preferred, updatedAt: ts }))
-      .eq('id', rec.id);
-    if (!error) attendanceUpdated += 1;
+    pendingAttendanceUpdates.push({ id: rec.id, preferred });
+  }
+
+  for (let i = 0; i < pendingAttendanceUpdates.length; i += BATCH_SIZE) {
+    if (getSaveIndicatorState().activeCount > 0) break;
+    const batch = pendingAttendanceUpdates.slice(i, i + BATCH_SIZE);
+    const results = await Promise.allSettled(
+      batch.map((item) =>
+        supabase
+          .from('attendance_records')
+          .update(toSnakeRow({ membershipNumber: item.preferred, updatedAt: ts }))
+          .eq('id', item.id)
+      )
+    );
+    for (const r of results) {
+      if (r.status === 'fulfilled' && !r.value.error) attendanceUpdated += 1;
+    }
   }
 
   if (memberUpdates.length > 0) {
