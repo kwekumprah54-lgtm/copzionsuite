@@ -191,6 +191,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const bootstrapInFlightRef = useRef<Promise<void> | null>(null);
   const bootstrapUidRef = useRef<string | null>(null);
+  const loadedUidRef = useRef<string | null>(null);
 
   const refreshAdminAuthStatus = useCallback(async () => {
     const status = await fetchAdminAuthStatus();
@@ -375,21 +376,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setProfile(resolvedProfile);
           setAuthMode('supabase');
           setAuthError(null);
+          loadedUidRef.current = resolvedProfile.uid;
 
-          if (resolvedProfile.active && resolvedProfile.role === 'admin') {
-            try {
-              await ensureAssemblyBootstrap(resolvedProfile);
-            } catch (bootstrapErr) {
-              console.warn('Assembly bootstrap warning:', bootstrapErr);
-            }
-          }
-
-          if (
+          const isActiveOfficer =
             resolvedProfile.active &&
             resolvedProfile.role !== 'pending' &&
-            resolvedProfile.role !== 'member'
-          ) {
-            await loadSettings();
+            resolvedProfile.role !== 'member';
+
+          // Unblock the workspace immediately; load settings and once-per-session bootstrap in background
+          setLoading(false);
+
+          if (isActiveOfficer) {
+            void loadSettings();
+            if (resolvedProfile.role === 'admin') {
+              const bootKey = `cop_zion_boot_v1_${resolvedProfile.uid}`;
+              const alreadyBootstrapped = (() => {
+                try {
+                  return sessionStorage.getItem(bootKey) === '1';
+                } catch {
+                  return false;
+                }
+              })();
+              if (!alreadyBootstrapped) {
+                void ensureAssemblyBootstrap(resolvedProfile)
+                  .then(() => {
+                    try {
+                      sessionStorage.setItem(bootKey, '1');
+                    } catch {
+                      // Ignore storage errors
+                    }
+                  })
+                  .catch((bootstrapErr) => {
+                    console.warn('Assembly bootstrap warning:', bootstrapErr);
+                  });
+              }
+            }
           } else {
             setSettings(null);
           }
@@ -449,12 +470,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
-      const status = await fetchAdminAuthStatus();
-      if (isMounted && status) {
-        setAdminAuthStatus(status);
-      }
-
       if (!isSupabaseConfigured) {
+        const status = await fetchAdminAuthStatus();
+        if (isMounted && status) {
+          setAdminAuthStatus(status);
+        }
         if (isMounted) setLoading(false);
         return;
       }
@@ -468,6 +488,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthError(null);
       }
       if (!user) {
+        loadedUidRef.current = null;
         setProfile(null);
         setSettings(null);
         setAuthMode(null);
@@ -494,6 +515,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (!isMounted) return;
+      if (event === 'INITIAL_SESSION') return;
       if (event === 'PASSWORD_RECOVERY') {
         setIsPasswordRecovery(true);
       }
@@ -501,6 +523,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!user) {
         setAuthMode((prev) => {
           if (prev === 'server_admin') return prev;
+          loadedUidRef.current = null;
           setAuthUser(null);
           setProfile(null);
           setSettings(null);
@@ -518,6 +541,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setVerificationIssue(false);
       setMemberSession(null);
       writeStoredMemberSession(null);
+
+      // Avoid tearing down the workspace when Supabase refreshes tokens or re-emits SIGNED_IN for the same active user
+      if (event === 'TOKEN_REFRESHED' || loadedUidRef.current === user.id) {
+        return;
+      }
       setLoading(true);
       void loadOrBootstrapProfile(user);
     });
@@ -891,6 +919,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await supabase.auth.signOut();
     }
     clearAdminBearerToken();
+    loadedUidRef.current = null;
     setAuthMode(null);
     setAuthUser(null);
     setProfile(null);

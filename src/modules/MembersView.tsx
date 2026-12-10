@@ -1,6 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import * as XLSX from 'xlsx';
 import {
   Plus,
   Search,
@@ -257,9 +256,10 @@ function parseImportDate(row: Record<string, unknown>, keys: string[]): string {
     return raw.toISOString().slice(0, 10);
   }
   if (typeof raw === 'number' && raw > 1000 && raw < 100000) {
-    const parsed = XLSX.SSF.parse_date_code(raw);
-    if (parsed && parsed.y && parsed.m && parsed.d) {
-      return `${String(parsed.y).padStart(4, '0')}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
+    const excelEpochMs = Date.UTC(1899, 11, 30);
+    const utcDate = new Date(excelEpochMs + Math.floor(raw) * 86400000);
+    if (!Number.isNaN(utcDate.getTime())) {
+      return utcDate.toISOString().slice(0, 10);
     }
   }
   const text = String(raw).trim();
@@ -699,8 +699,9 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
     if (!file) return;
     setImportPhotoNote(null);
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
       try {
+        const XLSX = await import('xlsx');
         const wb = XLSX.read(ev.target?.result, { type: 'binary' });
         const ws = wb.Sheets[wb.SheetNames[0]];
         const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);

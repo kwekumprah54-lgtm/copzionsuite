@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ShieldCheck,
@@ -28,10 +28,13 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { BOOTSTRAPPED_ADMIN_EMAIL, SYSTEM_LOGO_URL } from '../lib/constants';
 import { isSupabaseConfigured } from '../lib/supabase';
-import { MemberProfilePortal } from '../modules/MemberProfilePortal';
 import { Banner, inputClass, primaryBtnClass, secondaryBtnClass } from './ui/Primitives';
 import { BrandLogoLoader } from './GlobalSaveOverlay';
 import type { Gender } from '../types';
+
+const MemberProfilePortal = lazy(() =>
+  import('../modules/MemberProfilePortal').then((m) => ({ default: m.MemberProfilePortal }))
+);
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
@@ -392,7 +395,19 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   // Strictly isolated Read-Only Member Profile Portal (NO Dashboard, NO Search, NO Add/Edit/Delete)
   if (!authUser && memberSession) {
-    return <MemberProfilePortal member={memberSession} onSignOut={signOutMember} />;
+    return (
+      <Suspense
+        fallback={
+          <AuthBackdrop isDark={isDark} toggleTheme={toggleTheme}>
+            <div className="surface-card w-full px-8 py-9 text-center">
+              <BrandLogoLoader size="lg" label="Loading Member Portal..." />
+            </div>
+          </AuthBackdrop>
+        }
+      >
+        <MemberProfilePortal member={memberSession} onSignOut={signOutMember} />
+      </Suspense>
+    );
   }
 
   // Handle password reset recovery link session

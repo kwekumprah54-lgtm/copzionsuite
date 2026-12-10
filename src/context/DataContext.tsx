@@ -56,9 +56,27 @@ interface DataContextValue {
 
 const DataContext = createContext<DataContextValue | null>(null);
 
+const PORTAL_SYNC_SIG_KEY = 'cop_zion_portal_sync_sig_v1';
+
+function readPortalSyncSig(): string {
+  try {
+    return localStorage.getItem(PORTAL_SYNC_SIG_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function writePortalSyncSig(sig: string): void {
+  try {
+    localStorage.setItem(PORTAL_SYNC_SIG_KEY, sig);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const { profile, settings, authMode } = useAuth();
-  const lastPortalSyncSigRef = useRef<string>('');
+  const lastPortalSyncSigRef = useRef<string>(readPortalSyncSig());
   const lastMemberIdShortenSigRef = useRef<string>('');
   const lastAttendanceIdShortenSigRef = useRef<string>('');
   const canEditMembers = Boolean(
@@ -128,7 +146,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           const sig = needsShortening.map((m) => `${m.id}:${m.membershipNumber}`).sort().join(',');
           if (lastMemberIdShortenSigRef.current !== sig) {
             lastMemberIdShortenSigRef.current = sig;
-            void shortenStoredMemberIds(rawMembers);
+            window.setTimeout(() => {
+              void shortenStoredMemberIds(rawMembers);
+            }, 350);
           }
         }
         setter(
@@ -149,7 +169,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           const sig = needsShortening.map((r) => `${r.id}:${r.membershipNumber}`).sort().join(',');
           if (lastAttendanceIdShortenSigRef.current !== sig) {
             lastAttendanceIdShortenSigRef.current = sig;
-            void shortenStoredMemberIds([], rawAttendance);
+            window.setTimeout(() => {
+              void shortenStoredMemberIds([], rawAttendance);
+            }, 350);
           }
         }
         setter(
@@ -167,8 +189,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     [canEditMembers]
   );
 
-  const refreshSpecificTables = useCallback(
-    async (tables?: string[]) => {
+  const refreshPhaseTables = useCallback(
+    async (phase: 'core' | 'secondary', tables?: string[]) => {
       if (
         !isSupabaseConfigured ||
         !profile ||
@@ -182,76 +204,95 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const want = (t: string) => !tables || tables.includes(t);
       const jobs: Promise<void>[] = [];
 
-      if (want('members')) jobs.push(fetchTable<Member>('members', setMembers));
-      if (want('converts')) jobs.push(fetchTable<NewConvert>('converts', setConverts));
-      if (want('visitors')) jobs.push(fetchTable<Visitor>('visitors', setVisitors));
-      if (want('baptisms')) jobs.push(fetchTable<BaptismRecord>('baptisms', setBaptisms));
-      if (want('attendance_sessions')) {
-        jobs.push(fetchTable<AttendanceSession>('attendance_sessions', setAttendanceSessions));
-      }
-      if (want('attendance_records')) {
-        jobs.push(fetchTable<AttendanceRecord>('attendance_records', setAttendanceRecords, 1000));
-      }
-      if (want('assets')) jobs.push(fetchTable<ChurchAsset>('assets', setAssets));
-      if (want('asset_maintenance')) {
-        jobs.push(fetchTable<AssetMaintenance>('asset_maintenance', setAssetMaintenance));
-      }
-      if (want('sms_campaigns')) {
-        jobs.push(fetchTable<SmsCampaign>('sms_campaigns', setSmsCampaigns));
-      }
+      if (phase === 'core') {
+        if (want('members')) jobs.push(fetchTable<Member>('members', setMembers));
+        if (want('converts')) jobs.push(fetchTable<NewConvert>('converts', setConverts));
+        if (want('visitors')) jobs.push(fetchTable<Visitor>('visitors', setVisitors));
+        if (want('attendance_sessions')) {
+          jobs.push(fetchTable<AttendanceSession>('attendance_sessions', setAttendanceSessions));
+        }
 
-      if (canViewChildren && want('children')) {
-        jobs.push(fetchTable<ChildProfile>('children', setChildrenList));
-      } else if (!canViewChildren) {
-        setChildrenList([]);
-      }
+        if (canViewChildren && want('children')) {
+          jobs.push(fetchTable<ChildProfile>('children', setChildrenList));
+        } else if (!canViewChildren) {
+          setChildrenList([]);
+        }
 
-      if (canViewFinance) {
-        if (want('accounts')) jobs.push(fetchTable<ChartAccount>('accounts', setAccounts));
-        if (want('journal_entries')) {
-          jobs.push(fetchTable<JournalEntry>('journal_entries', setJournalEntries));
-        }
-        if (want('transactions')) {
-          jobs.push(fetchTable<FinanceTransaction>('transactions', setTransactions));
-        }
-        if (want('payment_vouchers')) {
-          jobs.push(fetchTable<PaymentVoucher>('payment_vouchers', setPaymentVouchers));
-        }
-        if (want('bank_deposits')) {
-          jobs.push(fetchTable<BankDeposit>('bank_deposits', setBankDeposits));
-        }
-        if (want('budgets')) {
-          jobs.push(fetchTable<BudgetAllocation>('budgets', setBudgets));
+        if (canViewFinance) {
+          if (want('accounts')) jobs.push(fetchTable<ChartAccount>('accounts', setAccounts));
+          if (want('transactions')) {
+            jobs.push(fetchTable<FinanceTransaction>('transactions', setTransactions));
+          }
+          if (want('payment_vouchers')) {
+            jobs.push(fetchTable<PaymentVoucher>('payment_vouchers', setPaymentVouchers));
+          }
+        } else {
+          setAccounts([]);
+          setJournalEntries([]);
+          setTransactions([]);
+          setPaymentVouchers([]);
+          setBankDeposits([]);
+          setBudgets([]);
         }
       } else {
-        setAccounts([]);
-        setJournalEntries([]);
-        setTransactions([]);
-        setPaymentVouchers([]);
-        setBankDeposits([]);
-        setBudgets([]);
+        if (want('baptisms')) jobs.push(fetchTable<BaptismRecord>('baptisms', setBaptisms));
+        if (want('attendance_records')) {
+          jobs.push(fetchTable<AttendanceRecord>('attendance_records', setAttendanceRecords, 1000));
+        }
+        if (want('assets')) jobs.push(fetchTable<ChurchAsset>('assets', setAssets));
+        if (want('asset_maintenance')) {
+          jobs.push(fetchTable<AssetMaintenance>('asset_maintenance', setAssetMaintenance));
+        }
+        if (want('sms_campaigns')) {
+          jobs.push(fetchTable<SmsCampaign>('sms_campaigns', setSmsCampaigns));
+        }
+
+        if (canViewFinance) {
+          if (want('journal_entries')) {
+            jobs.push(fetchTable<JournalEntry>('journal_entries', setJournalEntries));
+          }
+          if (want('bank_deposits')) {
+            jobs.push(fetchTable<BankDeposit>('bank_deposits', setBankDeposits));
+          }
+          if (want('budgets')) {
+            jobs.push(fetchTable<BudgetAllocation>('budgets', setBudgets));
+          }
+        }
+
+        if (canViewUsers && want('users')) {
+          jobs.push(fetchTable<UserProfile>('users', setUsers, 200, false));
+        } else if (!canViewUsers) {
+          setUsers([]);
+        }
+
+        if (canViewAudit && want('audit_logs')) {
+          jobs.push(fetchTable<AuditLog>('audit_logs', setAuditLogs, 300, true, 'created_at'));
+        } else if (!canViewAudit) {
+          setAuditLogs([]);
+        }
       }
 
-      if (canViewUsers && want('users')) {
-        jobs.push(fetchTable<UserProfile>('users', setUsers, 200, false));
-      } else if (!canViewUsers) {
-        setUsers([]);
+      if (jobs.length > 0) {
+        await Promise.all(jobs);
       }
-
-      if (canViewAudit && want('audit_logs')) {
-        jobs.push(fetchTable<AuditLog>('audit_logs', setAuditLogs, 300, true, 'created_at'));
-      } else if (!canViewAudit) {
-        setAuditLogs([]);
-      }
-
-      await Promise.all(jobs);
     },
     [profile, canViewChildren, canViewFinance, canViewUsers, canViewAudit, fetchTable]
   );
 
+  const refreshSpecificTables = useCallback(
+    async (tables?: string[]) => {
+      await Promise.all([
+        refreshPhaseTables('core', tables),
+        refreshPhaseTables('secondary', tables),
+      ]);
+    },
+    [refreshPhaseTables]
+  );
+
   const refreshData = useCallback(async () => {
-    await refreshSpecificTables();
-  }, [refreshSpecificTables]);
+    await refreshPhaseTables('core');
+    void refreshPhaseTables('secondary');
+  }, [refreshPhaseTables]);
 
   useEffect(() => {
     if (
@@ -286,10 +327,18 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     }
 
     let cancelled = false;
+    let secondaryTimer: number | undefined;
     setLoadingData(true);
 
-    void refreshSpecificTables().finally(() => {
-      if (!cancelled) setLoadingData(false);
+    void refreshPhaseTables('core').finally(() => {
+      if (cancelled) return;
+      setLoadingData(false);
+      // Load secondary module tables immediately after core dashboard/directory data renders
+      secondaryTimer = window.setTimeout(() => {
+        if (!cancelled) {
+          void refreshPhaseTables('secondary');
+        }
+      }, 25);
     });
 
     // Immediate UI updates whenever any local service writes to a table
@@ -337,6 +386,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       cancelled = true;
+      if (secondaryTimer !== undefined) {
+        window.clearTimeout(secondaryTimer);
+      }
       unsubLocal();
       void supabase.removeChannel(channel);
     };
@@ -349,10 +401,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     canViewFinance,
     canViewUsers,
     canViewAudit,
+    refreshPhaseTables,
     refreshSpecificTables,
   ]);
 
-  // Keep read-only member self-service portal lookup records synchronized for existing members
+  // Keep read-only member self-service portal lookup records synchronized when member records change
   useEffect(() => {
     if (!isSupabaseConfigured || !profile || !profile.active) return;
     const canSync =
@@ -368,9 +421,15 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       .sort()
       .join(',')}`;
     if (lastPortalSyncSigRef.current === sig) return;
-    lastPortalSyncSigRef.current = sig;
 
-    void syncAllMemberPortalProfiles(members, assemblyName);
+    const timer = window.setTimeout(() => {
+      lastPortalSyncSigRef.current = sig;
+      void syncAllMemberPortalProfiles(members, assemblyName).then(() => {
+        writePortalSyncSig(sig);
+      });
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
   }, [profile, members, settings?.churchName]);
 
   return (

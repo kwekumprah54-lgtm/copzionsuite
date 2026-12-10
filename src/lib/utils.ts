@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import type { ChurchAsset, Member } from '../types';
 
 export function clampStr(val: string | undefined | null, maxLen: number): string {
@@ -116,7 +115,12 @@ export function calculateAssetBookValue(asset: ChurchAsset): {
   };
 }
 
-export function exportToExcel(rows: Record<string, unknown>[], filename: string, sheetName = 'Report') {
+export async function exportToExcel(
+  rows: Record<string, unknown>[],
+  filename: string,
+  sheetName = 'Report'
+) {
+  const XLSX = await import('xlsx');
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
