@@ -19,7 +19,7 @@ interface SaveStackEntry {
   watchdogTimer: number;
 }
 
-const DEFAULT_SAVE_TIMEOUT_MS = 20000;
+const DEFAULT_SAVE_TIMEOUT_MS = 45000;
 
 const listeners = new Set<SaveListener>();
 const stack: SaveStackEntry[] = [];

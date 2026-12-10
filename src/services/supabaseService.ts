@@ -134,17 +134,56 @@ export function makeId(prefix: string): string {
 
 export async function nextSequentialCode(counterKey: string, prefix: string): Promise<string> {
   assertSupabaseConfigured();
-  const { data, error } = await supabase.rpc('next_sequential_code', {
+
+  const rpcPromise = supabase.rpc('next_sequential_code', {
     p_assembly_id: DEFAULT_ASSEMBLY_ID,
     p_counter_key: counterKey,
     p_prefix: prefix,
   });
-  if (error) {
-    handleSupabaseError(error, OperationType.WRITE, `system_counters/${counterKey}`);
+
+  const rpcTimeoutMs = counterKey === 'members' ? 8000 : 18000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const { data, error } = await Promise.race([
+      rpcPromise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('Sequence RPC timed out')), rpcTimeoutMs);
+      }),
+    ]);
+    if (error) {
+      throw error;
+    }
+    if (typeof data === 'string' && data.length > 0) {
+      return counterKey === 'members' ? formatShortMemberId(data) : data;
+    }
+  } catch (err) {
+    if (counterKey === 'members') {
+      try {
+        const { data: rows } = await supabase
+          .from('members')
+          .select('membership_number')
+          .eq('assembly_id', DEFAULT_ASSEMBLY_ID)
+          .limit(2000);
+        let maxSeq = 0;
+        for (const row of rows || []) {
+          const short = formatShortMemberId(
+            typeof row.membership_number === 'string' ? row.membership_number : ''
+          );
+          const match = short.match(/^ZA-(\d+)$/i);
+          if (match) {
+            maxSeq = Math.max(maxSeq, Number.parseInt(match[1], 10) || 0);
+          }
+        }
+        return `${prefix}-${String(maxSeq + 1).padStart(3, '0')}`;
+      } catch {
+        return `${prefix}-${String(Math.floor(100 + Math.random() * 900)).padStart(3, '0')}`;
+      }
+    }
+    handleSupabaseError(err, OperationType.WRITE, `system_counters/${counterKey}`);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
-  if (typeof data === 'string' && data.length > 0) {
-    return counterKey === 'members' ? formatShortMemberId(data) : data;
-  }
+
   if (counterKey === 'members') {
     return `${prefix}-${String(Math.floor(100 + Math.random() * 900)).padStart(3, '0')}`;
   }
@@ -952,6 +991,10 @@ export async function updateMember(
   const shortMembershipNumber = formatShortMemberId(existingMember.membershipNumber);
   const ts = nowIso();
 
+  const photoChanged =
+    updates.photoUrl !== undefined &&
+    (updates.photoUrl || '') !== (existingMember.photoUrl || '');
+
   const sanitized = toSnakeRow({
     membershipNumber:
       shortMembershipNumber &&
@@ -971,7 +1014,7 @@ export async function updateMember(
     placeOfBirth: updates.placeOfBirth !== undefined ? clampStr(updates.placeOfBirth, 100) : undefined,
     occupation: updates.occupation !== undefined ? clampStr(updates.occupation, 120) : undefined,
     educationLevel: updates.educationLevel,
-    photoUrl: updates.photoUrl !== undefined ? sanitizePhotoUrl(updates.photoUrl) : undefined,
+    photoUrl: photoChanged ? sanitizePhotoUrl(updates.photoUrl) : undefined,
     primaryPhone: updates.primaryPhone ? sanitizeMemberPhone(updates.primaryPhone, true) : undefined,
     alternativePhone:
       updates.alternativePhone !== undefined
@@ -1417,7 +1460,7 @@ export async function syncAllMemberPortalProfiles(
   }
 
   const allRows = Array.from(rowsByKey.values());
-  const CHUNK_SIZE = 150;
+  const CHUNK_SIZE = 10;
   for (let i = 0; i < allRows.length; i += CHUNK_SIZE) {
     const slice = allRows.slice(i, i + CHUNK_SIZE);
     const { error } = await supabase

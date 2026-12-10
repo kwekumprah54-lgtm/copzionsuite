@@ -30,6 +30,36 @@ export const isSupabaseConfigured =
 const FALLBACK_URL = 'https://placeholder.supabase.co';
 const FALLBACK_KEY = 'placeholder-anon-key';
 
+// Deadlock-free in-process lock replacing navigator.locks (which can stall in iframes/multi-tab reloads)
+const authLockQueues = new Map<string, Promise<unknown>>();
+function inProcessAuthLock<R>(
+  name: string,
+  _acquireTimeout: number,
+  fn: () => Promise<R>
+): Promise<R> {
+  const prev = authLockQueues.get(name) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(() => fn());
+  const marker = next.catch(() => undefined);
+  authLockQueues.set(name, marker);
+  void marker.finally(() => {
+    if (authLockQueues.get(name) === marker) {
+      authLockQueues.delete(name);
+    }
+  });
+  return next;
+}
+
+function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  if (init?.signal) {
+    return fetch(input, init);
+  }
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), 30000);
+  return fetch(input, { ...init, signal: controller.signal }).finally(() => {
+    globalThis.clearTimeout(timer);
+  });
+}
+
 export const supabase: SupabaseClient = createClient(
   isSupabaseConfigured ? rawUrl : FALLBACK_URL,
   isSupabaseConfigured ? rawAnonKey : FALLBACK_KEY,
@@ -38,6 +68,10 @@ export const supabase: SupabaseClient = createClient(
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
+      lock: inProcessAuthLock,
+    },
+    global: {
+      fetch: fetchWithTimeout,
     },
   }
 );

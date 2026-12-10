@@ -77,6 +77,7 @@ function writePortalSyncSig(sig: string): void {
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const { profile, settings, authMode } = useAuth();
   const lastPortalSyncSigRef = useRef<string>(readPortalSyncSig());
+  const portalSyncSessionAssemblyRef = useRef<string>('');
   const lastMemberIdShortenSigRef = useRef<string>('');
   const lastAttendanceIdShortenSigRef = useRef<string>('');
   const canEditMembers = Boolean(
@@ -420,14 +421,26 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       .map((m) => `${m.id}:${m.updatedAt ?? ''}`)
       .sort()
       .join(',')}`;
-    if (lastPortalSyncSigRef.current === sig) return;
+    if (lastPortalSyncSigRef.current === sig) {
+      portalSyncSessionAssemblyRef.current = assemblyName;
+      return;
+    }
+
+    // Individual create/update/delete calls already sync the affected member's portal record;
+    // only run the full-directory sync once per session or when the assembly name changes.
+    if (portalSyncSessionAssemblyRef.current === assemblyName) {
+      lastPortalSyncSigRef.current = sig;
+      writePortalSyncSig(sig);
+      return;
+    }
 
     const timer = window.setTimeout(() => {
       lastPortalSyncSigRef.current = sig;
+      portalSyncSessionAssemblyRef.current = assemblyName;
       void syncAllMemberPortalProfiles(members, assemblyName).then(() => {
         writePortalSyncSig(sig);
       });
-    }, 1200);
+    }, 3500);
 
     return () => window.clearTimeout(timer);
   }, [profile, members, settings?.churchName]);

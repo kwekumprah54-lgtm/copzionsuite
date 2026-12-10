@@ -286,7 +286,7 @@ function normalizePhotoMatchKey(value: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
-const MAX_PHOTO_DATA_URL_LENGTH = 240000;
+const MAX_PHOTO_DATA_URL_LENGTH = 120000;
 
 function compressProfileImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -306,11 +306,10 @@ function compressProfileImage(file: File): Promise<string> {
       img.onerror = () => reject(new Error('Unsupported or corrupted image file.'));
       img.onload = () => {
         const attempts: Array<{ maxDim: number; quality: number }> = [
-          { maxDim: 640, quality: 0.85 },
-          { maxDim: 640, quality: 0.76 },
-          { maxDim: 560, quality: 0.72 },
-          { maxDim: 480, quality: 0.68 },
-          { maxDim: 360, quality: 0.6 },
+          { maxDim: 512, quality: 0.78 },
+          { maxDim: 480, quality: 0.72 },
+          { maxDim: 400, quality: 0.66 },
+          { maxDim: 340, quality: 0.6 },
         ];
 
         for (const { maxDim, quality } of attempts) {
