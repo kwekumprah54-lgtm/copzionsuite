@@ -377,6 +377,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
   const [formStep, setFormStep] = useState<MemberFormStep>('personal');
   const [form, setForm] = useState<MemberFormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [processingPhoto, setProcessingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -446,6 +447,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
   const openCreate = () => {
     setEditingMember(null);
     setForm(EMPTY_FORM);
+    setFormError(null);
     setPhotoError(null);
     setFormStep('personal');
     setFormOpen(true);
@@ -453,6 +455,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
 
   const openEdit = (m: Member) => {
     setEditingMember(m);
+    setFormError(null);
     setPhotoError(null);
     setForm({
       title: m.title || '',
@@ -558,10 +561,9 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
     e.preventDefault();
     if (!profile) return;
     if (!form.firstName.trim() || !form.surname.trim() || form.primaryPhone.trim().length < 5) {
-      setBanner({
-        type: 'error',
-        message: 'First name, surname, and a valid primary phone number are required.',
-      });
+      const msg = 'First name, surname, and a valid primary phone number are required.';
+      setFormError(msg);
+      setBanner({ type: 'error', message: msg });
       return;
     }
 
@@ -572,15 +574,15 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
         (m) => !m.archived && normalizePhone(m.primaryPhone) === normalized
       );
       if (dup) {
-        setBanner({
-          type: 'error',
-          message: `Duplicate member detected: ${dup.fullName} (${formatShortMemberId(dup.membershipNumber)}) already uses phone ${normalized}.`,
-        });
+        const msg = `Duplicate member detected: ${dup.fullName} (${formatShortMemberId(dup.membershipNumber)}) already uses phone ${normalized}.`;
+        setFormError(msg);
+        setBanner({ type: 'error', message: msg });
         return;
       }
     }
 
     setSaving(true);
+    setFormError(null);
     setBanner(null);
     try {
       if (editingMember) {
@@ -604,10 +606,9 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
       }
       setFormOpen(false);
     } catch (err) {
-      setBanner({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Unable to save member record.',
-      });
+      const msg = err instanceof Error ? err.message : 'Unable to save member record.';
+      setFormError(msg);
+      setBanner({ type: 'error', message: msg });
     } finally {
       setSaving(false);
     }
@@ -1204,7 +1205,8 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
             );
           }
           return photos;
-        }
+        },
+        { timeoutMs: Math.max(30000, validRows.length * 4000) }
       );
       setBanner({
         type: 'success',
@@ -1797,6 +1799,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
         groups={groups}
         ministries={ministries}
         saving={saving}
+        formError={formError}
         processingPhoto={processingPhoto}
         photoError={photoError}
         setPhotoError={setPhotoError}

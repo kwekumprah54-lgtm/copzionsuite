@@ -187,6 +187,7 @@ interface MemberRegistrationModalProps {
   groups: string[];
   ministries: string[];
   saving: boolean;
+  formError?: string | null;
   processingPhoto: boolean;
   photoError: string | null;
   setPhotoError: (msg: string | null) => void;
@@ -243,6 +244,7 @@ export function MemberRegistrationModal({
   groups,
   ministries,
   saving,
+  formError,
   processingPhoto,
   photoError,
   setPhotoError,
@@ -1296,6 +1298,14 @@ export function MemberRegistrationModal({
               </div>
             )}
           </div>
+
+          {/* Inline Validation / Save Error */}
+          {formError && (
+            <div className="mx-4 sm:mx-5 mb-2.5 rounded-lg border border-rose-200 dark:border-rose-800/80 bg-rose-50 dark:bg-rose-950/60 px-3 py-2 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2 shrink-0">
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              <span>{formError}</span>
+            </div>
+          )}
 
           {/* Sticky Form Footer */}
           <div className="px-4 sm:px-5 py-3 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 shrink-0">

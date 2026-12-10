@@ -886,44 +886,50 @@ export async function createMember(
     handleSupabaseError(error, OperationType.CREATE, `members/${id}`);
   }
 
-  try {
-    const histId = makeId('hist');
-    await supabase.from('member_status_history').insert(
-      toSnakeRow({
-        id: histId,
-        memberId: id,
-        assemblyId: DEFAULT_ASSEMBLY_ID,
-        changeType: 'Status Change',
-        previousValue: 'New Registration',
-        newValue: clampStr(`${safeMembershipStatus} (${safeOfficerClass})`, 120),
-        reason: 'Initial membership registration',
-        effectiveDate: todayIsoDate(),
-        recordedByUid: actor.uid,
-        recordedByName: actor.displayName ? clampStr(actor.displayName, 120) : undefined,
-        createdAt: ts,
-      })
-    );
-  } catch (histError) {
-    console.warn('Initial member status history log warning:', histError);
-  }
-
-  try {
-    const assemblyName = await getCurrentAssemblyDisplayName();
-    await syncSingleMemberPortalProfile(memberObj, assemblyName);
-  } catch (portalErr) {
-    console.warn('Member portal profile sync warning:', portalErr);
-  }
-
   emitDataChange('members');
-  await logAuditEvent({
-    actorUid: actor.uid,
-    actorEmail: actor.email,
-    actorRole: actor.role,
-    action: 'CREATE_MEMBER',
-    module: 'Members',
-    recordId: id,
-    summary: `Registered member ${fullName} (${membershipNumber})`,
-  });
+
+  // Persist secondary history, portal lookup, and audit logs asynchronously so saving finishes immediately
+  void Promise.allSettled([
+    (async () => {
+      try {
+        const histId = makeId('hist');
+        await supabase.from('member_status_history').insert(
+          toSnakeRow({
+            id: histId,
+            memberId: id,
+            assemblyId: DEFAULT_ASSEMBLY_ID,
+            changeType: 'Status Change',
+            previousValue: 'New Registration',
+            newValue: clampStr(`${safeMembershipStatus} (${safeOfficerClass})`, 120),
+            reason: 'Initial membership registration',
+            effectiveDate: todayIsoDate(),
+            recordedByUid: actor.uid,
+            recordedByName: actor.displayName ? clampStr(actor.displayName, 120) : undefined,
+            createdAt: ts,
+          })
+        );
+      } catch (histError) {
+        console.warn('Initial member status history log warning:', histError);
+      }
+    })(),
+    (async () => {
+      try {
+        const assemblyName = await getCurrentAssemblyDisplayName();
+        await syncSingleMemberPortalProfile(memberObj, assemblyName);
+      } catch (portalErr) {
+        console.warn('Member portal profile sync warning:', portalErr);
+      }
+    })(),
+    logAuditEvent({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'CREATE_MEMBER',
+      module: 'Members',
+      recordId: id,
+      summary: `Registered member ${fullName} (${membershipNumber})`,
+    }),
+  ]);
 
   return { id, membershipNumber };
   });
@@ -1087,49 +1093,52 @@ export async function updateMember(
     });
   }
 
-  if (historyEntries.length > 0) {
-    await supabase.from('member_status_history').insert(
-      historyEntries.map((h) =>
-        toSnakeRow({
-          id: makeId('hist'),
-          ...h,
-          createdAt: ts,
-        })
-      )
-    );
-  }
-
-  try {
-    const assemblyName = await getCurrentAssemblyDisplayName();
-    const mergedMember: Member = {
-      ...existingMember,
-      ...updates,
-      id: memberId,
-      membershipNumber:
-        shortMembershipNumber && shortMembershipNumber !== '—'
-          ? shortMembershipNumber
-          : existingMember.membershipNumber,
-      title: title ? clampStr(title, 24) : '',
-      firstName: clampStr(firstName, 80),
-      middleName: middleName ? clampStr(middleName, 80) : '',
-      surname: clampStr(surname, 80),
-      fullName: clampStr(fullName, 200),
-    };
-    await syncSingleMemberPortalProfile(mergedMember, assemblyName, existingMember);
-  } catch (portalErr) {
-    console.warn('Member portal profile update sync warning:', portalErr);
-  }
-
   emitDataChange('members');
-  await logAuditEvent({
-    actorUid: actor.uid,
-    actorEmail: actor.email,
-    actorRole: actor.role,
-    action: 'UPDATE_MEMBER',
-    module: 'Members',
-    recordId: memberId,
-    summary: `Updated member profile ${fullName} (${shortMembershipNumber})`,
-  });
+
+  void Promise.allSettled([
+    historyEntries.length > 0
+      ? supabase.from('member_status_history').insert(
+          historyEntries.map((h) =>
+            toSnakeRow({
+              id: makeId('hist'),
+              ...h,
+              createdAt: ts,
+            })
+          )
+        )
+      : Promise.resolve(),
+    (async () => {
+      try {
+        const assemblyName = await getCurrentAssemblyDisplayName();
+        const mergedMember: Member = {
+          ...existingMember,
+          ...updates,
+          id: memberId,
+          membershipNumber:
+            shortMembershipNumber && shortMembershipNumber !== '—'
+              ? shortMembershipNumber
+              : existingMember.membershipNumber,
+          title: title ? clampStr(title, 24) : '',
+          firstName: clampStr(firstName, 80),
+          middleName: middleName ? clampStr(middleName, 80) : '',
+          surname: clampStr(surname, 80),
+          fullName: clampStr(fullName, 200),
+        };
+        await syncSingleMemberPortalProfile(mergedMember, assemblyName, existingMember);
+      } catch (portalErr) {
+        console.warn('Member portal profile update sync warning:', portalErr);
+      }
+    })(),
+    logAuditEvent({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'UPDATE_MEMBER',
+      module: 'Members',
+      recordId: memberId,
+      summary: `Updated member profile ${fullName} (${shortMembershipNumber})`,
+    }),
+  ]);
   });
 }
 
@@ -1218,11 +1227,21 @@ function stripLeadingTitle(normalizedName: string): string {
 }
 
 async function sha256Hex(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  if (globalThis.crypto?.subtle) {
+    const bytes = new TextEncoder().encode(input);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const c = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
 }
 
 export async function computeMemberPortalKey(
