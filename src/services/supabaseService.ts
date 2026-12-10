@@ -1122,6 +1122,48 @@ export async function updateMember(
   });
 }
 
+export async function deleteMember(
+  member: Member,
+  actor: UserProfile
+): Promise<void> {
+  return withSaveLoader('Deleting member record...', async () => {
+    assertSupabaseConfigured();
+
+    // Remove linked portal lookup entries and status history first so no orphaned records remain
+    const { error: portalErr } = await supabase
+      .from('member_portal_profiles')
+      .delete()
+      .eq('member_id', member.id);
+    if (portalErr) {
+      console.warn('Member portal profile cleanup warning:', portalErr.message);
+    }
+
+    const { error: histErr } = await supabase
+      .from('member_status_history')
+      .delete()
+      .eq('member_id', member.id);
+    if (histErr) {
+      console.warn('Member status history cleanup warning:', histErr.message);
+    }
+
+    const { error } = await supabase.from('members').delete().eq('id', member.id);
+    if (error) {
+      handleSupabaseError(error, OperationType.DELETE, `members/${member.id}`);
+    }
+
+    emitDataChange('members');
+    await logAuditEvent({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'DELETE_MEMBER',
+      module: 'Members',
+      recordId: member.id,
+      summary: `Deleted member ${formatMemberFullName(member)} (${formatShortMemberId(member.membershipNumber)})`,
+    });
+  });
+}
+
 // ------------------------------------------------------------------
 // Member Self-Service Read-Only Portal (Deterministic Hashed Lookup)
 // ------------------------------------------------------------------
