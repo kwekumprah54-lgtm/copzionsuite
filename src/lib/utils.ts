@@ -6,6 +6,16 @@ export function clampStr(val: string | undefined | null, maxLen: number): string
   return val.trim().slice(0, maxLen);
 }
 
+export function formatMemberFullName(
+  member: Pick<Member, 'firstName' | 'middleName' | 'surname' | 'fullName'>
+): string {
+  const composed = [member.firstName, member.middleName, member.surname]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  return composed || member.fullName || '';
+}
+
 /**
  * Normalizes and shortens legacy long member numbers (e.g. "COP-ZION-2026-0001")
  * into the compact assembly format "ZA-001" while preserving already-short IDs.
@@ -142,7 +152,7 @@ export function buildMemberExportRow(m: Member, includeFullDataUrl = false): Rec
     'First Name': m.firstName,
     'Middle Name': m.middleName || '',
     Surname: m.surname,
-    'Full Name': m.fullName,
+    'Full Name': formatMemberFullName(m),
     Gender: m.gender,
     'Date of Birth': m.dateOfBirth || '',
     Age: age ?? '',
@@ -198,7 +208,7 @@ export function buildMemberExportRow(m: Member, includeFullDataUrl = false): Rec
 
 export function exportMembersToGoogleContactsCsv(members: Member[]) {
   const rows = members.map((m) => ({
-    Name: m.fullName,
+    Name: formatMemberFullName(m),
     'Given Name': m.firstName,
     'Additional Name': m.middleName || '',
     'Family Name': m.surname,
@@ -225,7 +235,7 @@ export function exportMembersToVcf(members: Member[]) {
       'BEGIN:VCARD',
       'VERSION:3.0',
       `N:${m.surname};${m.firstName};${m.middleName || ''};${m.title || ''};`,
-      `FN:${m.fullName}`,
+      `FN:${formatMemberFullName(m)}`,
       `ORG:The Church of Pentecost - Zion Assembly;${m.ministry || 'General'}`,
       `TITLE:${m.officerClass}`,
       `TEL;TYPE=CELL:${m.primaryPhone}`,

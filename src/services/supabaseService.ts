@@ -23,7 +23,14 @@ import {
 } from '../lib/constants';
 import { buildRoleGrantRuleSummary, positionToRole } from '../lib/permissions';
 import { withSaveLoader } from '../lib/saveIndicator';
-import { clampStr, formatShortMemberId, generateOpaqueToken, normalizePhone, todayIsoDate } from '../lib/utils';
+import {
+  clampStr,
+  formatMemberFullName,
+  formatShortMemberId,
+  generateOpaqueToken,
+  normalizePhone,
+  todayIsoDate,
+} from '../lib/utils';
 import type {
   AssetMaintenance,
   AttendanceRecord,
@@ -779,7 +786,7 @@ export async function createMember(
   const id = makeId('mem');
   const membershipNumber = await nextSequentialCode('members', 'ZA');
   const fullName = clampStr(
-    [input.title, firstName, input.middleName, surname].filter(Boolean).join(' ').trim(),
+    [firstName, input.middleName, surname].filter(Boolean).join(' ').trim(),
     200
   );
 
@@ -935,7 +942,7 @@ export async function updateMember(
   const middleName = updates.middleName ?? existingMember.middleName;
   const surname = updates.surname ?? existingMember.surname;
   const title = updates.title ?? existingMember.title;
-  const fullName = [title, firstName, middleName, surname].filter(Boolean).join(' ').trim();
+  const fullName = [firstName, middleName, surname].filter(Boolean).join(' ').trim();
   const ts = nowIso();
 
   const sanitized = toSnakeRow({
@@ -1232,7 +1239,7 @@ function buildMemberPortalRow(
     firstName: clampStr(member.firstName, 80),
     middleName: member.middleName ? clampStr(member.middleName, 80) : null,
     surname: clampStr(member.surname, 80),
-    fullName: clampStr(member.fullName, 200),
+    fullName: clampStr(formatMemberFullName(member), 200),
     dateOfBirth: member.dateOfBirth ? clampStr(member.dateOfBirth, 20) : null,
     gender: safeGender,
     maritalStatus: safeMaritalStatus || null,
@@ -1378,7 +1385,11 @@ export async function lookupMemberPortalProfile(
     }
     const row = Array.isArray(data) ? data[0] : data;
     if (row && typeof row === 'object') {
-      return fromSnakeRow<MemberPortalProfile>(row as Record<string, unknown>);
+      const portalProfile = fromSnakeRow<MemberPortalProfile>(row as Record<string, unknown>);
+      return {
+        ...portalProfile,
+        fullName: formatMemberFullName(portalProfile),
+      };
     }
   }
 

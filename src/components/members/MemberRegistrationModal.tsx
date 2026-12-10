@@ -250,7 +250,7 @@ export function MemberRegistrationModal({
   onPhotoChange,
   onSubmit,
 }: MemberRegistrationModalProps) {
-  const liveFullName = [form.title, form.firstName, form.middleName, form.surname]
+  const liveFullName = [form.firstName, form.middleName, form.surname]
     .filter(Boolean)
     .join(' ')
     .trim();
@@ -441,6 +441,11 @@ export function MemberRegistrationModal({
               </div>
               <div className="divide-y divide-white/8">
                 <ProfileRow
+                  icon={Award}
+                  label="Title (Optional)"
+                  value={form.title}
+                />
+                <ProfileRow
                   icon={Calendar}
                   label="Gender · Date of Birth"
                   value={`${form.gender}${
@@ -604,14 +609,14 @@ export function MemberRegistrationModal({
                         Identity &amp; Naming
                       </h4>
                       <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                        Official title and legal full name as registered in the assembly roll.
+                        Legal full name as registered in the assembly roll, with optional title selection.
                       </p>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                     <div className="sm:col-span-4">
-                      <FieldTitle icon={Award} label="Title" tone="blue" />
+                      <FieldTitle icon={Award} label="Title (Optional)" tone="blue" />
                       <select
                         value={form.title}
                         onChange={(e) => setForm({ ...form, title: e.target.value })}

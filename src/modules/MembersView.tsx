@@ -2024,6 +2024,12 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                       </div>
                       <div className="profile-print-body px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
                         <div className="profile-print-row py-2.5 flex justify-between gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Title (Optional)</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                            {viewingMember.title || '—'}
+                          </span>
+                        </div>
+                        <div className="profile-print-row py-2.5 flex justify-between gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Gender &amp; Age</span>
                           <span className="font-semibold text-slate-900 dark:text-slate-100 text-right tabular-nums">
                             {viewingMember.gender}
@@ -2461,10 +2467,16 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                         </td>
                         <td className="py-2 px-3">
                           <div className="font-semibold text-slate-950 dark:text-slate-100">
-                            {[r.title, r.firstName, r.middleName, r.surname].filter(Boolean).join(' ')}
+                            {[r.firstName, r.middleName, r.surname].filter(Boolean).join(' ')}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {[r.gender, r.dateOfBirth || null, r.maritalStatus || null, r.occupation || null]
+                            {[
+                              r.title ? `Title: ${r.title}` : null,
+                              r.gender,
+                              r.dateOfBirth || null,
+                              r.maritalStatus || null,
+                              r.occupation || null,
+                            ]
                               .filter(Boolean)
                               .join(' · ')}
                           </div>

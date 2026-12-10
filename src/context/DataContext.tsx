@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { DEFAULT_ASSEMBLY_ID, DEFAULT_CHART_OF_ACCOUNTS } from '../lib/constants';
 import { hasPermission } from '../lib/permissions';
+import { formatMemberFullName } from '../lib/utils';
 import {
   fromSnakeRows,
   subscribeDataChanges,
@@ -106,6 +107,15 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const { data, error } = await q.limit(maxRows);
       if (error) {
         console.warn(`Supabase fetch warning on ${table}:`, error.message);
+        return;
+      }
+      if (table === 'members') {
+        setter(
+          fromSnakeRows<Member>(data as Record<string, unknown>[]).map((m) => ({
+            ...m,
+            fullName: formatMemberFullName(m),
+          })) as unknown as T[]
+        );
         return;
       }
       setter(fromSnakeRows<T>(data as Record<string, unknown>[]));
