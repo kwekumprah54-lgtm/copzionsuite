@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 export interface CashBookAnalysisRow {
   id: string;
@@ -64,12 +64,12 @@ function AccountingCell({
   }
   return (
     <div
-      className={`flex items-center justify-between gap-1 w-full tabular-nums ${
+      className={`flex items-center justify-between gap-[0.35em] w-full tabular-nums whitespace-nowrap ${
         bold ? 'font-bold' : 'font-normal'
       }`}
     >
       <span className="shrink-0">{currency}</span>
-      <span className="text-right">{formatAccountingNumber(amount)}</span>
+      <span className="text-right shrink-0">{formatAccountingNumber(amount)}</span>
     </div>
   );
 }
@@ -94,6 +94,9 @@ export function CashBookAnalysisSheet({
   presidingElderName,
   minBodyRows = 9,
 }: CashBookAnalysisSheetProps) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+
   const openingTotal = openingCash + openingSavings;
 
   const totals = rows.reduce(
@@ -130,11 +133,77 @@ export function CashBookAnalysisSheet({
 
   const blankRowsCount = Math.max(0, minBodyRows - (rows.length + 1));
 
+  const fitTableToSheet = useCallback(() => {
+    const sheet = sheetRef.current;
+    const table = tableRef.current;
+    if (!sheet || !table) return;
+
+    const computed = window.getComputedStyle(sheet);
+    const padX =
+      (Number.parseFloat(computed.paddingLeft) || 0) +
+      (Number.parseFloat(computed.paddingRight) || 0);
+    const availableWidth = Math.max(320, sheet.clientWidth - padX);
+
+    const baseFontSize = 9.5;
+    let currentSize = baseFontSize;
+    table.style.fontSize = `${currentSize}px`;
+
+    const neededWidth = table.scrollWidth;
+    if (neededWidth > availableWidth + 1) {
+      currentSize = Math.max(
+        5.0,
+        Math.floor(((baseFontSize * availableWidth) / neededWidth) * 20) / 20
+      );
+      table.style.fontSize = `${currentSize}px`;
+
+      let guard = 0;
+      while (table.scrollWidth > availableWidth + 1 && currentSize > 5.0 && guard < 16) {
+        currentSize = Math.max(5.0, Number((currentSize - 0.2).toFixed(2)));
+        table.style.fontSize = `${currentSize}px`;
+        guard += 1;
+      }
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    fitTableToSheet();
+  }, [
+    fitTableToSheet,
+    rows,
+    openingCash,
+    openingSavings,
+    currency,
+    bankName,
+    bankAccountLabel,
+    itemsMonthLabel,
+    assemblyName,
+    serialNo,
+  ]);
+
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+
+    const ro = new ResizeObserver(() => fitTableToSheet());
+    ro.observe(sheet);
+
+    const handlePrintResize = () => fitTableToSheet();
+    window.addEventListener('beforeprint', handlePrintResize);
+    window.addEventListener('afterprint', handlePrintResize);
+
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('beforeprint', handlePrintResize);
+      window.removeEventListener('afterprint', handlePrintResize);
+    };
+  }, [fitTableToSheet]);
+
   return (
     <div className="overflow-x-auto pb-2">
       <div
+        ref={sheetRef}
         id="printable-cashbook-sheet"
-        className="bg-white text-black mx-auto w-full min-w-[1040px] p-5 sm:p-7 print:p-0 print:min-w-0 rounded-xl print:rounded-none border border-slate-300 print:border-none shadow-sm print:shadow-none font-sans"
+        className="bg-white text-black mx-auto w-full min-w-[1040px] max-w-[1060px] print:max-w-none p-5 sm:p-7 print:p-0 print:min-w-0 rounded-xl print:rounded-none border border-slate-300 print:border-none shadow-sm print:shadow-none font-sans"
         style={{ color: '#000000', backgroundColor: '#ffffff' }}
       >
         {/* Top Centered Title */}
@@ -166,8 +235,12 @@ export function CashBookAnalysisSheet({
           </div>
         </div>
 
-        {/* Exact 15-Column Spreadsheet Table */}
-        <table className="w-full border-collapse table-fixed text-[9.5px] leading-tight text-black">
+        {/* Exact 15-Column Auto-Fitting Spreadsheet Table */}
+        <table
+          ref={tableRef}
+          className="w-full border-collapse table-auto leading-tight text-black"
+          style={{ fontSize: '9.5px' }}
+        >
           <colgroup>
             <col style={{ width: '6.8%' }} />
             <col style={{ width: '14.6%' }} />
@@ -191,19 +264,19 @@ export function CashBookAnalysisSheet({
             <tr>
               <th
                 rowSpan={3}
-                className={`${BORDER_CELL} px-1 py-1.5 text-center font-bold uppercase align-middle`}
+                className={`${BORDER_CELL} px-[0.42em] py-[0.55em] text-center font-bold uppercase align-middle whitespace-nowrap`}
               >
                 DATE
               </th>
               <th
                 rowSpan={3}
-                className={`${BORDER_CELL} px-1.5 py-1.5 text-center font-bold uppercase align-middle`}
+                className={`${BORDER_CELL} px-[0.55em] py-[0.55em] text-center font-bold uppercase align-middle min-w-[11.5em]`}
               >
                 PARTICULARS
               </th>
               <th
                 rowSpan={3}
-                className={`${BORDER_CELL} px-1 py-1.5 text-center font-bold uppercase align-middle`}
+                className={`${BORDER_CELL} px-[0.42em] py-[0.55em] text-center font-bold uppercase align-middle whitespace-nowrap`}
               >
                 RECEIPT
                 <br />
@@ -211,25 +284,25 @@ export function CashBookAnalysisSheet({
               </th>
               <th
                 rowSpan={3}
-                className={`${BORDER_CELL} px-1 py-1.5 text-center font-bold uppercase align-middle`}
+                className={`${BORDER_CELL} px-[0.42em] py-[0.55em] text-center font-bold uppercase align-middle whitespace-nowrap`}
               >
                 TOTAL
               </th>
               <th
                 rowSpan={3}
-                className={`${BORDER_CELL} px-1 py-1.5 text-center font-bold uppercase align-middle`}
+                className={`${BORDER_CELL} px-[0.42em] py-[0.55em] text-center font-bold uppercase align-middle whitespace-nowrap`}
               >
                 CASH
               </th>
               <th
                 rowSpan={2}
-                className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase align-middle text-[8px] leading-[1.15]`}
+                className={`${BORDER_CELL} px-[0.38em] py-[0.42em] text-center font-bold uppercase align-middle text-[0.84em] leading-[1.15]`}
               >
                 {bankName}
               </th>
               <th
                 colSpan={9}
-                className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase text-[11px]`}
+                className={`${BORDER_CELL} px-[0.42em] py-[0.42em] text-center font-bold uppercase text-[1.15em]`}
               >
                 ITEMS
               </th>
@@ -237,19 +310,21 @@ export function CashBookAnalysisSheet({
 
             {/* Header Row 2 */}
             <tr>
-              <th className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase`}>
+              <th className={`${BORDER_CELL} px-[0.42em] py-[0.42em] text-center font-bold uppercase whitespace-nowrap`}>
                 TITHES
               </th>
-              <th className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase`}>M.O</th>
+              <th className={`${BORDER_CELL} px-[0.42em] py-[0.42em] text-center font-bold uppercase whitespace-nowrap`}>
+                M.O
+              </th>
               <th
                 colSpan={5}
-                className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase`}
+                className={`${BORDER_CELL} px-[0.42em] py-[0.42em] text-center font-bold uppercase whitespace-nowrap`}
               >
                 MINISTRY FUND
               </th>
               <th
                 rowSpan={2}
-                className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase align-middle text-[8.5px] leading-[1.15]`}
+                className={`${BORDER_CELL} px-[0.38em] py-[0.42em] text-center font-bold uppercase align-middle text-[0.89em] leading-[1.15] whitespace-nowrap`}
               >
                 FREEWILL
                 <br />
@@ -257,7 +332,7 @@ export function CashBookAnalysisSheet({
               </th>
               <th
                 rowSpan={2}
-                className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase align-middle text-[8.5px] leading-[1.15]`}
+                className={`${BORDER_CELL} px-[0.38em] py-[0.42em] text-center font-bold uppercase align-middle text-[0.89em] leading-[1.15]`}
               >
                 LOCAL OFFERING
               </th>
@@ -265,28 +340,28 @@ export function CashBookAnalysisSheet({
 
             {/* Header Row 3 */}
             <tr>
-              <th className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase text-[8.5px]`}>
+              <th className={`${BORDER_CELL} px-[0.42em] py-[0.42em] text-center font-bold uppercase text-[0.89em] whitespace-nowrap`}>
                 {bankAccountLabel}
               </th>
-              <th className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase text-[9px]`}>
+              <th className={`${BORDER_CELL} px-[0.42em] py-[0.42em] text-center font-bold uppercase text-[0.95em] whitespace-nowrap`}>
                 {itemsMonthLabel}
               </th>
-              <th className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase text-[9px]`}>
+              <th className={`${BORDER_CELL} px-[0.42em] py-[0.42em] text-center font-bold uppercase text-[0.95em] whitespace-nowrap`}>
                 {itemsMonthLabel}
               </th>
-              <th className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase text-[8.5px]`}>
+              <th className={`${BORDER_CELL} px-[0.38em] py-[0.42em] text-center font-bold uppercase text-[0.89em] whitespace-nowrap`}>
                 YOUTH
               </th>
-              <th className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase text-[8.5px]`}>
+              <th className={`${BORDER_CELL} px-[0.38em] py-[0.42em] text-center font-bold uppercase text-[0.89em] whitespace-nowrap`}>
                 WOMEN
               </th>
-              <th className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase text-[8.5px]`}>
+              <th className={`${BORDER_CELL} px-[0.38em] py-[0.42em] text-center font-bold uppercase text-[0.89em] whitespace-nowrap`}>
                 CHILDREN
               </th>
-              <th className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase text-[8px]`}>
+              <th className={`${BORDER_CELL} px-[0.38em] py-[0.42em] text-center font-bold uppercase text-[0.84em] whitespace-nowrap`}>
                 EVANGELISM
               </th>
-              <th className={`${BORDER_CELL} px-1 py-1 text-center font-bold uppercase text-[8.5px]`}>
+              <th className={`${BORDER_CELL} px-[0.38em] py-[0.42em] text-center font-bold uppercase text-[0.89em] whitespace-nowrap`}>
                 PEMEM
               </th>
             </tr>
@@ -314,18 +389,18 @@ export function CashBookAnalysisSheet({
 
             {/* Opening Brought-Forward Row (1st of Month) */}
             <tr className="h-[26px]">
-              <td className={`${BORDER_CELL} px-1 py-1 text-center font-bold tabular-nums`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.42em] text-center font-bold tabular-nums whitespace-nowrap`}>
                 {openingDateDisplay}
               </td>
-              <td className={`${BORDER_CELL} px-1.5 py-1`} />
-              <td className={`${BORDER_CELL} px-1 py-1 text-center`} />
-              <td className={`${BORDER_CELL} px-1 py-1`}>
+              <td className={`${BORDER_CELL} px-[0.55em] py-[0.42em]`} />
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.42em] text-center`} />
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.42em] whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={openingTotal} showZeroDash />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.42em] whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={openingCash} />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.42em] whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={openingSavings} showZeroDash />
               </td>
               <td className={BORDER_CELL} />
@@ -342,49 +417,49 @@ export function CashBookAnalysisSheet({
             {/* Transaction / Weekly Analysis Rows */}
             {rows.map((row) => (
               <tr key={row.id} className="min-h-[30px]">
-                <td className={`${BORDER_CELL} px-1 py-1.5 text-center font-bold tabular-nums align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] text-center font-bold tabular-nums align-middle whitespace-nowrap`}>
                   {row.dateDisplay}
                 </td>
-                <td className={`${BORDER_CELL} px-1.5 py-1.5 text-left align-middle break-words`}>
+                <td className={`${BORDER_CELL} px-[0.55em] py-[0.55em] text-left align-middle break-words min-w-[11.5em]`}>
                   {row.particulars}
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 text-center tabular-nums align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] text-center tabular-nums align-middle break-words`}>
                   {row.receiptNumber}
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.total} showZeroDash />
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.cash} />
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.savings} />
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.tithes} />
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.missionsOffering} />
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.youth} />
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.women} />
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.children} />
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.evangelism} />
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.pemem} />
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.freewillOffering} />
                 </td>
-                <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+                <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                   <AccountingCell currency={currency} amount={row.localOffering} />
                 </td>
               </tr>
@@ -415,22 +490,22 @@ export function CashBookAnalysisSheet({
             <tr className="h-[34px]">
               <td className="border-0" />
               <td className="border-0" />
-              <td className="border-0 pr-2 text-right font-bold uppercase align-middle text-[10px]">
+              <td className="border-0 pr-[0.55em] text-right font-bold uppercase align-middle text-[1.05em] whitespace-nowrap">
                 TOTAL
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={totals.total} showZeroDash bold />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={totals.cash} showZeroDash bold />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={totals.savings} showZeroDash bold />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={totals.tithes} showZeroDash bold />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell
                   currency={currency}
                   amount={totals.missionsOffering}
@@ -438,22 +513,22 @@ export function CashBookAnalysisSheet({
                   bold
                 />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={totals.youth} showZeroDash bold />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={totals.women} showZeroDash bold />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={totals.children} showZeroDash bold />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={totals.evangelism} showZeroDash bold />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell currency={currency} amount={totals.pemem} showZeroDash bold />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell
                   currency={currency}
                   amount={totals.freewillOffering}
@@ -461,7 +536,7 @@ export function CashBookAnalysisSheet({
                   bold
                 />
               </td>
-              <td className={`${BORDER_CELL} px-1 py-1.5 align-middle`}>
+              <td className={`${BORDER_CELL} px-[0.42em] py-[0.55em] align-middle whitespace-nowrap`}>
                 <AccountingCell
                   currency={currency}
                   amount={totals.localOffering}
