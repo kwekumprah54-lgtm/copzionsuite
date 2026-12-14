@@ -9,6 +9,7 @@ import {
   Eye,
   Edit3,
   Archive,
+  ArchiveRestore,
   Contact,
   FileSpreadsheet,
   Users,
@@ -96,7 +97,8 @@ type MemberTab =
   | 'transferred'
   | 'old_age'
   | 'inactive'
-  | 'deceased';
+  | 'deceased'
+  | 'archived';
 
 const EMPTY_FORM: MemberFormState = {
   title: '',
@@ -363,11 +365,13 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
 
   const memberStats = useMemo(() => {
     const activeRecords = members.filter((m) => !m.archived);
+    const archivedRecords = members.filter((m) => Boolean(m.archived));
     return {
       total: activeRecords.length,
       active: activeRecords.filter((m) => m.membershipStatus === 'Active').length,
       officers: activeRecords.filter((m) => m.officerClass !== 'Member').length,
       waterBaptised: activeRecords.filter((m) => m.waterBaptised).length,
+      archived: archivedRecords.length,
     };
   }, [members]);
 
@@ -411,7 +415,7 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
 
   const filtered = useMemo(() => {
     return members
-      .filter((m) => !m.archived)
+      .filter((m) => (tab === 'archived' ? Boolean(m.archived) : !m.archived))
       .filter((m) => {
         if (tab === 'active') return m.membershipStatus === 'Active';
         if (tab === 'officers') return m.officerClass !== 'Member';
@@ -626,13 +630,36 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
       await updateMember(m.id, m, { archived: true }, profile, 'Archived from active directory');
       setBanner({
         type: 'info',
-        message: `Archived ${m.fullName} (${formatShortMemberId(m.membershipNumber)}).`,
+        message: `Archived ${m.fullName} (${formatShortMemberId(m.membershipNumber)}). You can restore them anytime from the Archived tab.`,
       });
       if (viewingMember?.id === m.id) setViewingMember(null);
     } catch (err) {
       setBanner({
         type: 'error',
         message: err instanceof Error ? err.message : 'Unable to archive member.',
+      });
+    }
+  };
+
+  const handleUnarchive = async (m: Member) => {
+    if (!profile) return;
+    try {
+      await updateMember(
+        m.id,
+        m,
+        { archived: false },
+        profile,
+        'Restored from archive to active directory'
+      );
+      setBanner({
+        type: 'success',
+        message: `Unarchived ${m.fullName} (${formatShortMemberId(m.membershipNumber)}) and restored them to the active directory.`,
+      });
+      if (viewingMember?.id === m.id) setViewingMember(null);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unable to unarchive member.',
       });
     }
   };
@@ -1242,6 +1269,10 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
     { key: 'old_age', label: 'Old Age' },
     { key: 'inactive', label: 'Inactive' },
     { key: 'deceased', label: 'Deceased' },
+    {
+      key: 'archived',
+      label: memberStats.archived > 0 ? `Archived (${memberStats.archived})` : 'Archived',
+    },
   ];
 
   return (
@@ -1573,14 +1604,27 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                             >
                               <Edit3 className="w-4 h-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleArchive(m)}
-                              title="Archive Member"
-                              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50 rounded-md transition-colors cursor-pointer"
-                            >
-                              <Archive className="w-4 h-4" />
-                            </button>
+                            {m.archived ? (
+                              <button
+                                type="button"
+                                onClick={() => handleUnarchive(m)}
+                                title="Unarchive / Restore Member"
+                                aria-label={`Unarchive ${m.fullName}`}
+                                className="p-1.5 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 rounded-md transition-colors cursor-pointer"
+                              >
+                                <ArchiveRestore className="w-4 h-4" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleArchive(m)}
+                                title="Archive Member"
+                                aria-label={`Archive ${m.fullName}`}
+                                className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50 rounded-md transition-colors cursor-pointer"
+                              >
+                                <Archive className="w-4 h-4" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setDeletingMember(m)}
@@ -1735,14 +1779,27 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                               >
                                 <Edit3 className="w-4 h-4" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleArchive(m)}
-                                title="Archive Member"
-                                className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50 rounded-md transition-colors cursor-pointer"
-                              >
-                                <Archive className="w-4 h-4" />
-                              </button>
+                              {m.archived ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUnarchive(m)}
+                                  title="Unarchive / Restore Member"
+                                  aria-label={`Unarchive ${m.fullName}`}
+                                  className="p-1.5 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 rounded-md transition-colors cursor-pointer"
+                                >
+                                  <ArchiveRestore className="w-4 h-4" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleArchive(m)}
+                                  title="Archive Member"
+                                  aria-label={`Archive ${m.fullName}`}
+                                  className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50 rounded-md transition-colors cursor-pointer"
+                                >
+                                  <Archive className="w-4 h-4" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setDeletingMember(m)}
@@ -1966,6 +2023,17 @@ export function MembersView({ globalSearch }: { globalSearch: string }) {
                             <Edit3 className="w-3.5 h-3.5" />
                             Edit Record
                           </button>
+                          {viewingMember.archived && (
+                            <button
+                              type="button"
+                              onClick={() => handleUnarchive(viewingMember)}
+                              title="Unarchive / Restore Member"
+                              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-100 border border-emerald-300/40 transition-colors whitespace-nowrap cursor-pointer"
+                            >
+                              <ArchiveRestore className="w-3.5 h-3.5" />
+                              Unarchive
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setDeletingMember(viewingMember)}
