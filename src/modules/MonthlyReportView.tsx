@@ -14,6 +14,8 @@ import {
   Coins,
   Layers,
   AlertCircle,
+  SlidersHorizontal,
+  Eye,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
@@ -23,8 +25,12 @@ import {
   MONTH_NAMES,
   SYSTEM_LOGO_URL,
 } from '../lib/constants';
-import { exportToExcel, formatCurrency, todayIsoDate } from '../lib/utils';
+import { exportToExcel, formatCurrency, todayIsoDate, triggerCashbookPrint } from '../lib/utils';
 import { logAuditEvent } from '../services/supabaseService';
+import {
+  CashBookAnalysisSheet,
+  type CashBookAnalysisRow,
+} from '../components/finance/CashBookAnalysisSheet';
 import {
   AnimatedProgressBar,
   Banner,
@@ -39,7 +45,7 @@ import {
   StaggerItem,
 } from '../components/ui/Primitives';
 
-type ReportSectionTab = 'full' | 'summary' | 'cashbook';
+type ReportSectionTab = 'full' | 'analysis' | 'summary' | 'cashbook';
 
 interface CashbookRow {
   id: string;
@@ -75,9 +81,104 @@ function getInitialYearMonth(): { year: number; month: number } {
   return { year: now.getFullYear(), month: now.getMonth() };
 }
 
+function formatAnalysisDate(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  const year = parts[0];
+  const monthIdx = Number(parts[1]) - 1;
+  const day = Number(parts[2]);
+  const shortMonth = (MONTH_NAMES[monthIdx] || '').slice(0, 3);
+  if (!shortMonth || !Number.isFinite(day)) return isoDate;
+  return `${day}-${shortMonth}-${year}`;
+}
+
+function buildAssemblyCode(churchName?: string): string {
+  const cleaned = (churchName || 'ZION').trim();
+  const stripped = cleaned
+    .replace(/^cop\s+/i, '')
+    .replace(/\s+assembly$/i, '')
+    .trim();
+  return (stripped || 'ZION').toUpperCase();
+}
+
+const SAMPLE_NOVEMBER_2026_ROWS: CashBookAnalysisRow[] = [
+  {
+    id: 'sample-1',
+    dateDisplay: '8-Nov-2026',
+    particulars: 'Tithes',
+    receiptNumber: '',
+    total: 1604.2,
+    cash: 0,
+    savings: 1604.2,
+    tithes: 1604.2,
+    missionsOffering: 0,
+    youth: 0,
+    women: 0,
+    children: 0,
+    evangelism: 0,
+    pemem: 0,
+    freewillOffering: 0,
+    localOffering: 0,
+  },
+  {
+    id: 'sample-2',
+    dateDisplay: '15-Nov-2026',
+    particulars: 'Tithes, Local Offering, Children, Youth',
+    receiptNumber: '',
+    total: 2903.0,
+    cash: 0,
+    savings: 2903.0,
+    tithes: 1824.0,
+    missionsOffering: 0,
+    youth: 28.5,
+    women: 0,
+    children: 50.5,
+    evangelism: 0,
+    pemem: 0,
+    freewillOffering: 0,
+    localOffering: 1000.0,
+  },
+  {
+    id: 'sample-3',
+    dateDisplay: '22-Nov-2026',
+    particulars: 'Tithes, Free Will Offering, Local Offering, Children',
+    receiptNumber: '',
+    total: 2612.0,
+    cash: 0,
+    savings: 2612.0,
+    tithes: 1009.0,
+    missionsOffering: 0,
+    youth: 20.0,
+    women: 0,
+    children: 50.0,
+    evangelism: 0,
+    pemem: 0,
+    freewillOffering: 331.5,
+    localOffering: 1201.5,
+  },
+  {
+    id: 'sample-4',
+    dateDisplay: '29-Nov-2026',
+    particulars: 'Tithes, Free Will Offering, Local Offering, Children, Youth',
+    receiptNumber: '',
+    total: 2753.7,
+    cash: 0,
+    savings: 2753.7,
+    tithes: 1031.0,
+    missionsOffering: 0,
+    youth: 0,
+    women: 0,
+    children: 67.7,
+    evangelism: 0,
+    pemem: 0,
+    freewillOffering: 351.0,
+    localOffering: 1304.0,
+  },
+];
+
 export function MonthlyReportView() {
   const { profile, settings } = useAuth();
-  const { accounts, transactions, paymentVouchers } = useData();
+  const { accounts, transactions, paymentVouchers, users } = useData();
   const currency = settings?.currency || 'GHS';
 
   const initial = getInitialYearMonth();
@@ -86,6 +187,35 @@ export function MonthlyReportView() {
   const [viewTab, setViewTab] = useState<ReportSectionTab>('full');
   const [cashAccountFilter, setCashAccountFilter] = useState<string>('ALL');
   const [banner, setBanner] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
+
+  // Cash Book Analysis Sheet Settings
+  const defaultAssembly = buildAssemblyCode(settings?.churchName);
+  const defaultFinanceSec = useMemo(
+    () =>
+      users.find((u) => u.active && (u.role === 'finance_secretary' || u.position === 'Financial Secretary'))
+        ?.displayName || '',
+    [users]
+  );
+  const defaultPresidingElder = useMemo(
+    () =>
+      users.find((u) => u.active && (u.role === 'presiding_elder' || u.position === 'Presiding Elder'))
+        ?.displayName || '',
+    [users]
+  );
+
+  const [analysisAssembly, setAnalysisAssembly] = useState<string>(defaultAssembly);
+  const [analysisBankName, setAnalysisBankName] = useState<string>('LOWER PRA COMMUNITY BANK PLC.');
+  const [analysisBankAccountLabel, setAnalysisBankAccountLabel] = useState<string>('SAVINGS');
+  const [analysisSerialOverride, setAnalysisSerialOverride] = useState<string>('');
+  const [analysisItemsMonthMode, setAnalysisItemsMonthMode] = useState<'previous' | 'current'>('previous');
+  const [analysisGroupMode, setAnalysisGroupMode] = useState<'by_date' | 'by_receipt'>('by_date');
+  const [analysisChannelMode, setAnalysisChannelMode] = useState<'auto' | 'all_savings'>('auto');
+  const [analysisBfMode, setAnalysisBfMode] = useState<'zero' | 'auto'>('zero');
+  const [analysisCurrency, setAnalysisCurrency] = useState<string>('GHC');
+  const [analysisFinSecName, setAnalysisFinSecName] = useState<string>('');
+  const [analysisPresidingElderName, setAnalysisPresidingElderName] = useState<string>('');
+  const [previewSample, setPreviewSample] = useState<boolean>(false);
+  const [showSheetOptions, setShowSheetOptions] = useState<boolean>(false);
 
   const monthPrefix = getMonthPrefix(selectedYear, selectedMonth);
   const monthStartDate = `${monthPrefix}-01`;
@@ -477,6 +607,276 @@ export function MonthlyReportView() {
     };
   }, [transactions, paymentVouchers, monthPrefix, monthStartDate, cashAccountFilter]);
 
+  // Cash Book Analysis Sheet Aggregation (15-column Church of Pentecost format)
+  const cashBookAnalysisData = useMemo(() => {
+    const activeMonthIdx = previewSample ? 10 : selectedMonth; // November = 10
+    const activeYear = previewSample ? 2026 : selectedYear;
+    const activeMonthUpper = MONTH_NAMES[activeMonthIdx].toUpperCase();
+    const prevMonthIdx = (activeMonthIdx + 11) % 12;
+    const itemsMonthLabel =
+      previewSample || analysisItemsMonthMode === 'previous'
+        ? MONTH_NAMES[prevMonthIdx].toUpperCase()
+        : activeMonthUpper;
+
+    const cleanAssembly = (analysisAssembly || defaultAssembly || 'ZION').trim().toUpperCase();
+    const defaultSerial = `COP/SD/${cleanAssembly}/CA/${String(activeMonthIdx + 1).padStart(4, '0')}-${String(activeYear).slice(-2)}`;
+    const serialNo = previewSample
+      ? 'COP/SD/ZION/CA/0019-26'
+      : analysisSerialOverride.trim() || defaultSerial;
+
+    const openingDateDisplay = formatAnalysisDate(
+      `${activeYear}-${String(activeMonthIdx + 1).padStart(2, '0')}-01`
+    );
+
+    if (previewSample) {
+      return {
+        assemblyName: 'ZION',
+        monthUpper: 'NOVEMBER',
+        year: 2026,
+        serialNo: 'COP/SD/ZION/CA/0019-26',
+        bankName: analysisBankName.trim() || 'LOWER PRA COMMUNITY BANK PLC.',
+        bankAccountLabel: analysisBankAccountLabel.trim() || 'SAVINGS',
+        itemsMonthLabel,
+        currency: 'GHC',
+        openingDateDisplay: '1-Nov-2026',
+        openingCash: 0,
+        openingSavings: 0,
+        rows: SAMPLE_NOVEMBER_2026_ROWS,
+      };
+    }
+
+    let openingCash = 0;
+    let openingSavings = 0;
+    if (analysisBfMode === 'auto') {
+      transactions.forEach((t) => {
+        if (t.status === 'Posted' && t.transactionDate < monthStartDate) {
+          const amt = Number(t.amount) || 0;
+          if (analysisChannelMode === 'all_savings') {
+            openingSavings += amt;
+          } else if (t.debitAccountCode === '1010' || (!t.debitAccountCode && t.paymentMethod === 'Cash')) {
+            openingCash += amt;
+          } else {
+            openingSavings += amt;
+          }
+        }
+      });
+      paymentVouchers.forEach((v) => {
+        if (v.status === 'posted' && v.voucherDate < monthStartDate) {
+          const amt = Number(v.amount) || 0;
+          if (analysisChannelMode === 'all_savings') {
+            openingSavings -= amt;
+          } else if (v.creditAccountCode === '1010') {
+            openingCash -= amt;
+          } else {
+            openingSavings -= amt;
+          }
+        }
+      });
+    }
+
+    const postedReceipts = transactions
+      .filter((t) => t.status === 'Posted' && t.transactionDate.startsWith(monthPrefix))
+      .sort((a, b) => {
+        const d = a.transactionDate.localeCompare(b.transactionDate);
+        return d !== 0 ? d : a.receiptNumber.localeCompare(b.receiptNumber);
+      });
+
+    type Bucket = Omit<CashBookAnalysisRow, 'particulars'> & {
+      receiptSet: Set<string>;
+    };
+
+    const buckets = new Map<string, Bucket>();
+
+    const classifyColumn = (
+      code: string,
+      category: string,
+      ministry: string,
+      accName: string
+    ): keyof Pick<
+      CashBookAnalysisRow,
+      | 'tithes'
+      | 'missionsOffering'
+      | 'youth'
+      | 'women'
+      | 'children'
+      | 'evangelism'
+      | 'pemem'
+      | 'freewillOffering'
+      | 'localOffering'
+    > => {
+      const c = code.trim();
+      const cat = category.trim().toLowerCase();
+      const min = ministry.trim().toLowerCase();
+      const acc = accName.trim().toLowerCase();
+
+      if (c === '4010' || /\btithe/i.test(cat) || /\btithe/i.test(acc)) return 'tithes';
+      if (c === '4020' || c === '4100' || /mission/i.test(cat) || /mission/i.test(acc)) {
+        return 'missionsOffering';
+      }
+      if (c === '4135' || (c === '4130' && min.includes('youth')) || /\byouth\b/i.test(cat) || /\byouth\b/i.test(min)) {
+        return 'youth';
+      }
+      if (c === '4132' || (c === '4130' && min.includes('women')) || /\bwomen\b/i.test(cat) || /\bwomen\b/i.test(min)) {
+        return 'women';
+      }
+      if (c === '4131' || (c === '4130' && min.includes('child')) || /\bchild/i.test(cat) || /\bchild/i.test(min)) {
+        return 'children';
+      }
+      if (
+        c === '4134' ||
+        c === '4080' ||
+        (c === '4130' && (min.includes('evang') || min.includes('outreach'))) ||
+        /evang|outreach/i.test(cat) ||
+        /evang/i.test(min)
+      ) {
+        return 'evangelism';
+      }
+      if (c === '4133' || (c === '4130' && min.includes('pemem')) || /\bpemem\b/i.test(cat) || /\bpemem\b/i.test(min)) {
+        return 'pemem';
+      }
+      if (c === '4030' || /free\s*will/i.test(cat) || /free\s*will/i.test(acc)) {
+        return 'freewillOffering';
+      }
+      return 'localOffering';
+    };
+
+    postedReceipts.forEach((tx) => {
+      const key = analysisGroupMode === 'by_date' ? tx.transactionDate : tx.id;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          id: key,
+          dateDisplay: formatAnalysisDate(tx.transactionDate),
+          receiptNumber: '',
+          receiptSet: new Set<string>(),
+          total: 0,
+          cash: 0,
+          savings: 0,
+          tithes: 0,
+          missionsOffering: 0,
+          youth: 0,
+          women: 0,
+          children: 0,
+          evangelism: 0,
+          pemem: 0,
+          freewillOffering: 0,
+          localOffering: 0,
+        };
+        buckets.set(key, bucket);
+      }
+      if (tx.receiptNumber) {
+        bucket.receiptSet.add(tx.receiptNumber);
+      }
+
+      const items =
+        tx.items && tx.items.length > 0
+          ? tx.items
+          : [
+              {
+                category: tx.category,
+                creditAccountCode: tx.creditAccountCode,
+                creditAccountName: accountNameByCode.get(tx.creditAccountCode) || tx.category,
+                ministryAccount: tx.ministryAccount,
+                amount: Number(tx.amount) || 0,
+              },
+            ];
+
+      let txSum = 0;
+      items.forEach((item) => {
+        const amt = Number(item.amount) || 0;
+        if (amt <= 0) return;
+        txSum += amt;
+        const colKey = classifyColumn(
+          item.creditAccountCode || '',
+          item.category || '',
+          item.ministryAccount || tx.ministryAccount || '',
+          item.creditAccountName || ''
+        );
+        bucket![colKey] += amt;
+      });
+
+      bucket.total += txSum;
+      const isCashChannel =
+        analysisChannelMode === 'auto' &&
+        (tx.debitAccountCode === '1010' || (!tx.debitAccountCode && tx.paymentMethod === 'Cash'));
+      if (isCashChannel) {
+        bucket.cash += txSum;
+      } else {
+        bucket.savings += txSum;
+      }
+    });
+
+    const rows: CashBookAnalysisRow[] = Array.from(buckets.values()).map((b) => {
+      const labels: string[] = [];
+      if (b.tithes > 0) labels.push('Tithes');
+      if (b.missionsOffering > 0) labels.push('M.O');
+      if (b.freewillOffering > 0) labels.push('Free Will Offering');
+      if (b.localOffering > 0) labels.push('Local Offering');
+      if (b.children > 0) labels.push('Children');
+      if (b.youth > 0) labels.push('Youth');
+      if (b.women > 0) labels.push('Women');
+      if (b.evangelism > 0) labels.push('Evangelism');
+      if (b.pemem > 0) labels.push('PEMEM');
+
+      const receipts = Array.from(b.receiptSet);
+      const receiptDisplay =
+        receipts.length <= 2 ? receipts.join(', ') : `${receipts[0]} (+${receipts.length - 1})`;
+
+      return {
+        id: b.id,
+        dateDisplay: b.dateDisplay,
+        particulars: labels.join(', ') || 'Income Receipt',
+        receiptNumber: receiptDisplay,
+        total: b.total,
+        cash: b.cash,
+        savings: b.savings,
+        tithes: b.tithes,
+        missionsOffering: b.missionsOffering,
+        youth: b.youth,
+        women: b.women,
+        children: b.children,
+        evangelism: b.evangelism,
+        pemem: b.pemem,
+        freewillOffering: b.freewillOffering,
+        localOffering: b.localOffering,
+      };
+    });
+
+    return {
+      assemblyName: cleanAssembly,
+      monthUpper: activeMonthUpper,
+      year: activeYear,
+      serialNo,
+      bankName: analysisBankName.trim() || 'LOWER PRA COMMUNITY BANK PLC.',
+      bankAccountLabel: analysisBankAccountLabel.trim() || 'SAVINGS',
+      itemsMonthLabel,
+      currency: analysisCurrency.trim() || 'GHC',
+      openingDateDisplay,
+      openingCash,
+      openingSavings,
+      rows,
+    };
+  }, [
+    previewSample,
+    selectedMonth,
+    selectedYear,
+    monthPrefix,
+    monthStartDate,
+    analysisItemsMonthMode,
+    analysisAssembly,
+    defaultAssembly,
+    analysisSerialOverride,
+    analysisBankName,
+    analysisBankAccountLabel,
+    analysisBfMode,
+    analysisChannelMode,
+    analysisGroupMode,
+    analysisCurrency,
+    transactions,
+    paymentVouchers,
+    accountNameByCode,
+  ]);
+
   const handlePrevMonth = () => {
     if (selectedMonth === 0) {
       setSelectedMonth(11);
@@ -495,7 +895,146 @@ export function MonthlyReportView() {
     }
   };
 
+  const handleExportCashBookAnalysisExcel = async () => {
+    const XLSX = await import('xlsx');
+    const d = cashBookAnalysisData;
+    const fmt = (n: number) => (Math.abs(n) < 0.005 ? '' : Number(n.toFixed(2)));
+    const openingTotal = d.openingCash + d.openingSavings;
+
+    const totals = d.rows.reduce(
+      (acc, r) => ({
+        total: acc.total + r.total,
+        cash: acc.cash + r.cash,
+        savings: acc.savings + r.savings,
+        tithes: acc.tithes + r.tithes,
+        missionsOffering: acc.missionsOffering + r.missionsOffering,
+        youth: acc.youth + r.youth,
+        women: acc.women + r.women,
+        children: acc.children + r.children,
+        evangelism: acc.evangelism + r.evangelism,
+        pemem: acc.pemem + r.pemem,
+        freewillOffering: acc.freewillOffering + r.freewillOffering,
+        localOffering: acc.localOffering + r.localOffering,
+      }),
+      {
+        total: openingTotal,
+        cash: d.openingCash,
+        savings: d.openingSavings,
+        tithes: 0,
+        missionsOffering: 0,
+        youth: 0,
+        women: 0,
+        children: 0,
+        evangelism: 0,
+        pemem: 0,
+        freewillOffering: 0,
+        localOffering: 0,
+      }
+    );
+
+    const aoa: (string | number)[][] = [
+      ['', '', '', '', '', '', 'THE CHURCH OF PENTECOST'],
+      ['', '', '', '', '', '', 'CASH BOOK ANALYSIS'],
+      [`Assembly: ${d.assemblyName}`, '', '', d.monthUpper, d.year, 'INCOME', '', '', '', '', '', '', `SERIAL NO: ${d.serialNo}`],
+      ['DATE', 'PARTICULARS', 'RECEIPT NUMBER', 'TOTAL', 'CASH', d.bankName, 'ITEMS', '', '', '', '', '', '', '', ''],
+      ['', '', '', '', '', '', 'TITHES', 'M.O', 'MINISTRY FUND', '', '', '', '', 'FREEWILL OFFERING', 'LOCAL OFFERING'],
+      ['', '', '', '', '', d.bankAccountLabel, d.itemsMonthLabel, d.itemsMonthLabel, 'YOUTH', 'WOMEN', 'CHILDREN', 'EVANGELISM', 'PEMEM', '', ''],
+      ['', 'B / F', '', '', '', '', '', '', '', '', '', '', '', '', ''],
+      [d.openingDateDisplay, '', '', fmt(openingTotal) || 0, fmt(d.openingCash), fmt(d.openingSavings) || 0, '', '', '', '', '', '', '', '', ''],
+      ...d.rows.map((r) => [
+        r.dateDisplay,
+        r.particulars,
+        r.receiptNumber,
+        fmt(r.total),
+        fmt(r.cash),
+        fmt(r.savings),
+        fmt(r.tithes),
+        fmt(r.missionsOffering),
+        fmt(r.youth),
+        fmt(r.women),
+        fmt(r.children),
+        fmt(r.evangelism),
+        fmt(r.pemem),
+        fmt(r.freewillOffering),
+        fmt(r.localOffering),
+      ]),
+      [
+        '',
+        '',
+        'TOTAL',
+        Number(totals.total.toFixed(2)),
+        Number(totals.cash.toFixed(2)),
+        Number(totals.savings.toFixed(2)),
+        Number(totals.tithes.toFixed(2)),
+        Number(totals.missionsOffering.toFixed(2)),
+        Number(totals.youth.toFixed(2)),
+        Number(totals.women.toFixed(2)),
+        Number(totals.children.toFixed(2)),
+        Number(totals.evangelism.toFixed(2)),
+        Number(totals.pemem.toFixed(2)),
+        Number(totals.freewillOffering.toFixed(2)),
+        Number(totals.localOffering.toFixed(2)),
+      ],
+    ];
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!merges'] = [
+      { s: { r: 3, c: 0 }, e: { r: 5, c: 0 } },
+      { s: { r: 3, c: 1 }, e: { r: 5, c: 1 } },
+      { s: { r: 3, c: 2 }, e: { r: 5, c: 2 } },
+      { s: { r: 3, c: 3 }, e: { r: 5, c: 3 } },
+      { s: { r: 3, c: 4 }, e: { r: 5, c: 4 } },
+      { s: { r: 3, c: 5 }, e: { r: 4, c: 5 } },
+      { s: { r: 3, c: 6 }, e: { r: 3, c: 14 } },
+      { s: { r: 4, c: 8 }, e: { r: 4, c: 12 } },
+      { s: { r: 4, c: 13 }, e: { r: 5, c: 13 } },
+      { s: { r: 4, c: 14 }, e: { r: 5, c: 14 } },
+    ];
+    ws['!cols'] = [
+      { wch: 13 },
+      { wch: 36 },
+      { wch: 15 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 16 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 13 },
+      { wch: 12 },
+      { wch: 15 },
+      { wch: 15 },
+    ];
+    ws['!pageSetup'] = { orientation: 'landscape', paperSize: 9 };
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Cash Book Analysis');
+    XLSX.writeFile(wb, `cop-zion-cash-book-analysis-${d.monthUpper.toLowerCase()}-${d.year}.xlsx`);
+
+    if (profile) {
+      await logAuditEvent({
+        actorUid: profile.uid,
+        actorEmail: profile.email,
+        actorRole: profile.role,
+        action: 'EXPORT_CASH_BOOK_ANALYSIS',
+        module: 'Finance',
+        summary: `Exported Cash Book Analysis for ${d.monthUpper} ${d.year} (${d.rows.length} rows)`,
+      });
+    }
+    setBanner({
+      type: 'success',
+      message: `Exported Cash Book Analysis (${d.monthUpper} ${d.year}) in landscape Excel format.`,
+    });
+  };
+
   const handleExportExcel = async () => {
+    if (viewTab === 'analysis') {
+      await handleExportCashBookAnalysisExcel();
+      return;
+    }
+
     const rows = [
       {
         Section: 'CASHBOOK',
@@ -574,11 +1113,16 @@ export function MonthlyReportView() {
   };
 
   const handlePrint = () => {
+    if (viewTab === 'analysis') {
+      triggerCashbookPrint();
+      return;
+    }
     window.print();
   };
 
   const showSummary = viewTab === 'full' || viewTab === 'summary';
   const showCashbook = viewTab === 'full' || viewTab === 'cashbook';
+  const showAnalysis = viewTab === 'analysis';
 
   return (
     <div className="space-y-6 print-sheet">
@@ -586,62 +1130,64 @@ export function MonthlyReportView() {
       <div className="no-print">
         <PageHeader
           title="Monthly Report & Cashbook"
-          description="Monthly workflow cashbook (Debit & Credit), Local Week income totals, Tithes, and all assembly account balances."
+          description="Monthly Cash Book Analysis sheet (15-column landscape), workflow cashbook (Dr/Cr), Local Week income totals, and assembly account balances."
           accent="teal"
           icon={<BookText className="w-5 h-5" />}
           actions={
             <>
-              <button type="button" onClick={handleExportExcel} className={secondaryBtnClass}>
+              <button type="button" onClick={handleExportExcel} className={`${secondaryBtnClass} whitespace-nowrap shrink-0`}>
                 <FileSpreadsheet className="w-4 h-4" />
                 Export Excel
               </button>
-              <button type="button" onClick={handlePrint} className={primaryBtnClass}>
+              <button type="button" onClick={handlePrint} className={`${primaryBtnClass} whitespace-nowrap shrink-0`}>
                 <Printer className="w-4 h-4" />
-                Print Monthly Report
+                {showAnalysis ? 'Print Landscape Sheet' : 'Print Monthly Report'}
               </button>
             </>
           }
         />
       </div>
 
-      {/* Official Print Letterhead (Visible Only When Printing) */}
-      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-5">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-14 h-14 rounded-full bg-[#0b1f44] p-1.5 flex items-center justify-center shrink-0">
-              <img
-                src={SYSTEM_LOGO_URL}
-                alt="The Church of Pentecost logo"
-                className="w-full h-full object-contain"
-              />
-            </div>
-            <div>
-              <div className="text-xs font-bold uppercase tracking-widest text-slate-600">
-                The Church of Pentecost
+      {/* Official Print Letterhead (Visible Only When Printing Portrait Reports) */}
+      {!showAnalysis && (
+        <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-14 h-14 rounded-full bg-[#0b1f44] p-1.5 flex items-center justify-center shrink-0">
+                <img
+                  src={SYSTEM_LOGO_URL}
+                  alt="The Church of Pentecost logo"
+                  className="w-full h-full object-contain"
+                />
               </div>
-              <h1 className="text-xl font-bold text-slate-950 leading-tight">
-                {settings?.churchName || 'COP Zion Assembly'}
-              </h1>
-              <div className="text-xs text-slate-600">
-                {settings?.district || 'Zion Central District'} · {settings?.area || 'Accra West Area'}
+              <div>
+                <div className="text-xs font-bold uppercase tracking-widest text-slate-600">
+                  The Church of Pentecost
+                </div>
+                <h1 className="text-xl font-bold text-slate-950 leading-tight">
+                  {settings?.churchName || 'COP Zion Assembly'}
+                </h1>
+                <div className="text-xs text-slate-600">
+                  {settings?.district || 'Zion Central District'} · {settings?.area || 'Accra West Area'}
+                </div>
               </div>
             </div>
-          </div>
-          <div className="text-right">
-            <div className="text-sm font-bold uppercase tracking-wide text-slate-950">
-              {viewTab === 'cashbook'
-                ? 'Monthly Cashbook (Dr / Cr)'
-                : viewTab === 'summary'
-                  ? 'Monthly Accounts Summary'
-                  : 'Monthly Financial Report & Cashbook'}
-            </div>
-            <div className="text-base font-bold font-mono text-slate-900 mt-0.5">{monthLabel}</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">
-              Printed on {todayIsoDate()} · Currency: {currency}
+            <div className="text-right">
+              <div className="text-sm font-bold uppercase tracking-wide text-slate-950">
+                {viewTab === 'cashbook'
+                  ? 'Monthly Cashbook (Dr / Cr)'
+                  : viewTab === 'summary'
+                    ? 'Monthly Accounts Summary'
+                    : 'Monthly Financial Report & Cashbook'}
+              </div>
+              <div className="text-base font-bold font-mono text-slate-900 mt-0.5">{monthLabel}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Printed on {todayIsoDate()} · Currency: {currency}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
       {banner && (
         <div className="no-print">
@@ -714,6 +1260,7 @@ export function MonthlyReportView() {
           {(
             [
               { k: 'full', label: 'Full Monthly Report' },
+              { k: 'analysis', label: 'Cash Book Analysis' },
               { k: 'summary', label: 'Local Week & Accounts' },
               { k: 'cashbook', label: 'Cashbook (Dr / Cr)' },
             ] as const
@@ -722,7 +1269,7 @@ export function MonthlyReportView() {
               key={t.k}
               type="button"
               onClick={() => setViewTab(t.k)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                 viewTab === t.k
                   ? 'bg-teal-700 dark:bg-teal-600 text-white shadow-2xs'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
@@ -753,7 +1300,7 @@ export function MonthlyReportView() {
       )}
 
       {/* Top 4 Monthly KPI Cards */}
-      <StaggerGrid className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <StaggerGrid className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 ${showAnalysis ? 'no-print' : ''}`}>
         <StaggerItem>
           <KpiTile
             label={`Local Week Income (${MONTH_NAMES[selectedMonth]})`}
@@ -1239,24 +1786,238 @@ export function MonthlyReportView() {
         </div>
       )}
 
-      {/* Official Print Signature Footer */}
-      <div className="hidden print:grid grid-cols-3 gap-8 pt-10 mt-8 border-t border-slate-300 text-xs text-slate-700">
-        <div>
-          <div className="h-10 border-b border-slate-400" />
-          <div className="font-bold text-slate-950 mt-1.5">Finance Secretary</div>
-          <div className="text-[11px] text-slate-500">Prepared By · Signature &amp; Date</div>
+      {/* PART 3: EXACT 15-COLUMN LANDSCAPE CASH BOOK ANALYSIS */}
+      {showAnalysis && (
+        <div className="space-y-4">
+          {/* Sheet Controls Bar (Screen Only) */}
+          <div className="no-print surface-card p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSheetOptions((prev) => !prev)}
+                  className={`${secondaryBtnClass} py-1.5 px-3 text-xs whitespace-nowrap`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  {showSheetOptions ? 'Hide Sheet Settings' : 'Sheet Settings'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewSample((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                    previewSample
+                      ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  {previewSample ? 'Showing Sample (Nov 2026) — Switch to Live Data' : 'Sample Preview (Nov 2026)'}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCashBookAnalysisExcel}
+                  className={`${secondaryBtnClass} py-1.5 px-3 text-xs whitespace-nowrap`}
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  Export Landscape Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerCashbookPrint()}
+                  className={`${primaryBtnClass} py-1.5 px-3.5 text-xs whitespace-nowrap`}
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print Cash Book (Landscape)
+                </button>
+              </div>
+            </div>
+
+            {showSheetOptions && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-200/80 dark:border-slate-800">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Assembly Name
+                  </label>
+                  <input
+                    type="text"
+                    value={analysisAssembly}
+                    onChange={(e) => setAnalysisAssembly(e.target.value)}
+                    placeholder="ZION"
+                    className={`${inputClass} py-1.5 text-xs uppercase`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Serial No. (Blank = Auto)
+                  </label>
+                  <input
+                    type="text"
+                    value={analysisSerialOverride}
+                    onChange={(e) => setAnalysisSerialOverride(e.target.value)}
+                    placeholder={cashBookAnalysisData.serialNo}
+                    className={`${inputClass} py-1.5 text-xs font-mono`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Bank Name Header
+                  </label>
+                  <input
+                    type="text"
+                    value={analysisBankName}
+                    onChange={(e) => setAnalysisBankName(e.target.value)}
+                    className={`${inputClass} py-1.5 text-xs uppercase`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Bank Account Sub-Label
+                  </label>
+                  <input
+                    type="text"
+                    value={analysisBankAccountLabel}
+                    onChange={(e) => setAnalysisBankAccountLabel(e.target.value)}
+                    placeholder="SAVINGS"
+                    className={`${inputClass} py-1.5 text-xs uppercase`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Tithes &amp; M.O Sub-Month
+                  </label>
+                  <select
+                    value={analysisItemsMonthMode}
+                    onChange={(e) => setAnalysisItemsMonthMode(e.target.value as 'previous' | 'current')}
+                    className={`${inputClass} py-1.5 text-xs`}
+                  >
+                    <option value="previous">Previous Month (e.g. OCTOBER for Nov)</option>
+                    <option value="current">Selected Month ({MONTH_NAMES[selectedMonth].toUpperCase()})</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Row Grouping
+                  </label>
+                  <select
+                    value={analysisGroupMode}
+                    onChange={(e) => setAnalysisGroupMode(e.target.value as 'by_date' | 'by_receipt')}
+                    className={`${inputClass} py-1.5 text-xs`}
+                  >
+                    <option value="by_date">Combine by Date (Sample Style)</option>
+                    <option value="by_receipt">Individual Posted Receipts</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Cash vs Savings Column
+                  </label>
+                  <select
+                    value={analysisChannelMode}
+                    onChange={(e) => setAnalysisChannelMode(e.target.value as 'auto' | 'all_savings')}
+                    className={`${inputClass} py-1.5 text-xs`}
+                  >
+                    <option value="auto">Auto (Cash 1010 → CASH, Bank/MoMo → SAVINGS)</option>
+                    <option value="all_savings">All Receipts to SAVINGS (Sample Style)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Opening B/F &amp; Currency
+                  </label>
+                  <div className="flex gap-2">
+                    <select
+                      value={analysisBfMode}
+                      onChange={(e) => setAnalysisBfMode(e.target.value as 'zero' | 'auto')}
+                      className={`${inputClass} py-1.5 text-xs flex-1`}
+                    >
+                      <option value="zero">B/F: GHC - (Zero)</option>
+                      <option value="auto">B/F: Prior Cumulative</option>
+                    </select>
+                    <select
+                      value={analysisCurrency}
+                      onChange={(e) => setAnalysisCurrency(e.target.value)}
+                      className={`${inputClass} py-1.5 text-xs w-20`}
+                    >
+                      <option value="GHC">GHC</option>
+                      <option value="GHS">GHS</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Financial Secretary Name
+                  </label>
+                  <input
+                    type="text"
+                    value={analysisFinSecName}
+                    onChange={(e) => setAnalysisFinSecName(e.target.value)}
+                    placeholder={defaultFinanceSec || 'Leave blank for handwritten'}
+                    className={`${inputClass} py-1.5 text-xs`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Presiding Elder Name
+                  </label>
+                  <input
+                    type="text"
+                    value={analysisPresidingElderName}
+                    onChange={(e) => setAnalysisPresidingElderName(e.target.value)}
+                    placeholder={defaultPresidingElder || 'Leave blank for handwritten'}
+                    className={`${inputClass} py-1.5 text-xs`}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <CashBookAnalysisSheet
+            assemblyName={cashBookAnalysisData.assemblyName}
+            monthLabel={cashBookAnalysisData.monthUpper}
+            year={cashBookAnalysisData.year}
+            reportTitle="INCOME"
+            serialNo={cashBookAnalysisData.serialNo}
+            bankName={cashBookAnalysisData.bankName}
+            bankAccountLabel={cashBookAnalysisData.bankAccountLabel}
+            itemsMonthLabel={cashBookAnalysisData.itemsMonthLabel}
+            currency={cashBookAnalysisData.currency}
+            openingDateDisplay={cashBookAnalysisData.openingDateDisplay}
+            openingCash={cashBookAnalysisData.openingCash}
+            openingSavings={cashBookAnalysisData.openingSavings}
+            rows={cashBookAnalysisData.rows}
+            financialSecretaryName={
+              previewSample ? '' : analysisFinSecName.trim() || defaultFinanceSec
+            }
+            presidingElderName={
+              previewSample ? '' : analysisPresidingElderName.trim() || defaultPresidingElder
+            }
+            minBodyRows={9}
+          />
         </div>
-        <div>
-          <div className="h-10 border-b border-slate-400" />
-          <div className="font-bold text-slate-950 mt-1.5">Local Treasurer / Elder</div>
-          <div className="text-[11px] text-slate-500">Verified By · Signature &amp; Date</div>
+      )}
+
+      {/* Official Print Signature Footer (Portrait Reports Only) */}
+      {!showAnalysis && (
+        <div className="hidden print:grid grid-cols-3 gap-8 pt-10 mt-8 border-t border-slate-300 text-xs text-slate-700">
+          <div>
+            <div className="h-10 border-b border-slate-400" />
+            <div className="font-bold text-slate-950 mt-1.5">Finance Secretary</div>
+            <div className="text-[11px] text-slate-500">Prepared By · Signature &amp; Date</div>
+          </div>
+          <div>
+            <div className="h-10 border-b border-slate-400" />
+            <div className="font-bold text-slate-950 mt-1.5">Local Treasurer / Elder</div>
+            <div className="text-[11px] text-slate-500">Verified By · Signature &amp; Date</div>
+          </div>
+          <div>
+            <div className="h-10 border-b border-slate-400" />
+            <div className="font-bold text-slate-950 mt-1.5">Presiding Elder / Pastor</div>
+            <div className="text-[11px] text-slate-500">Approved By · Signature &amp; Date</div>
+          </div>
         </div>
-        <div>
-          <div className="h-10 border-b border-slate-400" />
-          <div className="font-bold text-slate-950 mt-1.5">Presiding Elder / Pastor</div>
-          <div className="text-[11px] text-slate-500">Approved By · Signature &amp; Date</div>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

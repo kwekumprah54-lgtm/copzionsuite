@@ -305,6 +305,34 @@ export function triggerTithesPrint(onBeforePrint?: () => void) {
   });
 }
 
+export function triggerCashbookPrint(onBeforePrint?: () => void) {
+  onBeforePrint?.();
+  const styleId = 'cashbook-landscape-print-style';
+  let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.id = styleId;
+    styleEl.media = 'print';
+    styleEl.textContent =
+      '@page { size: landscape; margin: 0.25in; } @page cashbook-landscape { size: landscape; margin: 0.25in; }';
+    document.head.appendChild(styleEl);
+  }
+  document.body.classList.add('printing-cashbook');
+  const cleanup = () => {
+    document.body.classList.remove('printing-cashbook');
+    const existing = document.getElementById(styleId);
+    if (existing) existing.remove();
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      window.print();
+      window.setTimeout(cleanup, 1500);
+    });
+  });
+}
+
 export function generateOpaqueToken(length = 24): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
   const bytes = new Uint8Array(length);
