@@ -619,8 +619,8 @@ export function MonthlyReportView() {
         ? MONTH_NAMES[prevMonthIdx].toUpperCase()
         : activeMonthUpper;
 
-    const cleanAssembly = (analysisAssembly || defaultAssembly || 'ZION').trim().toUpperCase();
-    const defaultSerial = 'COP/ZION/CA/0011-26';
+    const cleanAssembly = buildAssemblyCode(analysisAssembly || defaultAssembly || 'ZION');
+    const defaultSerial = `COP/${cleanAssembly}/CA/${String(activeMonthIdx + 1).padStart(4, '0')}-${String(activeYear).slice(-2)}`;
     const serialNo = analysisSerialOverride.trim() || defaultSerial;
 
     const openingDateDisplay = formatAnalysisDate(
@@ -632,7 +632,7 @@ export function MonthlyReportView() {
         assemblyName: 'ZION',
         monthUpper: 'NOVEMBER',
         year: 2026,
-        serialNo: analysisSerialOverride.trim() || 'COP/ZION/CA/0011-26',
+        serialNo: analysisSerialOverride.trim() || `COP/ZION/CA/${String(11).padStart(4, '0')}-26`,
         bankName: analysisBankName.trim() || 'LOWER PRA COMMUNITY BANK PLC.',
         bankAccountLabel: analysisBankAccountLabel.trim() || 'SAVINGS',
         itemsMonthLabel,
