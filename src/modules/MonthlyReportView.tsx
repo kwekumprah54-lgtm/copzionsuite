@@ -95,8 +95,9 @@ function formatAnalysisDate(isoDate: string): string {
 function buildAssemblyCode(churchName?: string): string {
   const cleaned = (churchName || 'ZION').trim();
   const stripped = cleaned
-    .replace(/^cop\s+/i, '')
-    .replace(/\s+assembly$/i, '')
+    .replace(/^(?:the\s+)?church\s+of\s+pentecost[\s—–\-|:,]*/i, '')
+    .replace(/^cop[\s—–\-|:,]*/i, '')
+    .replace(/[\s—–\-|:,]*assembly$/i, '')
     .trim();
   return (stripped || 'ZION').toUpperCase();
 }
@@ -619,7 +620,7 @@ export function MonthlyReportView() {
         : activeMonthUpper;
 
     const cleanAssembly = (analysisAssembly || defaultAssembly || 'ZION').trim().toUpperCase();
-    const defaultSerial = `COP/${cleanAssembly}/CA/0011-26`;
+    const defaultSerial = 'COP/ZION/CA/0011-26';
     const serialNo = analysisSerialOverride.trim() || defaultSerial;
 
     const openingDateDisplay = formatAnalysisDate(
